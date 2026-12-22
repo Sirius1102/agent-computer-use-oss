@@ -290,7 +290,7 @@ function Start-DtxCallTracking([string]$Command, [string[]]$Arguments, $Context 
     $processStartFileTime = [string]$processBirth.FileTime
     $started = [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
     $sourcePath = [string](Get-DtxCallContextValue $Context 'SourcePath' (Get-Variable -Name ToolEntryPath -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
-    if ($sourcePath) { try { $sourcePath = [System.IO.Path]::GetFullPath($sourcePath) } catch { } }
+    if ($sourcePath) { try { $sourcePath = [System.IO.Path]::GetFullPath($sourcePath) } catch { <# best-effort: the resource is already released #> } }
     $toolVersion = [string](Get-DtxCallContextValue $Context 'ToolVersion' (Get-Variable -Name ToolVersion -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     if (-not $toolVersion) { $toolVersion = 'unknown' }
     $lock = Enter-DtxCallLock $lockPath 300

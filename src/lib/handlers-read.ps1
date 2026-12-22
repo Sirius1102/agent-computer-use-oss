@@ -268,7 +268,7 @@ function Invoke-Handler-ocr-cap([string]$Cmd, [string[]]$Rest) {
       try {
         $null = [Windows.Media.Ocr.OcrEngine,Windows.Media.Ocr,ContentType=WindowsRuntime]
         $avail = @([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag })
-      } catch { }
+      } catch { <# optional probe: failure falls through to the next tier #> }
       $eng = Get-OcrEngine
       $cur = if ($null -ne $eng) { $eng.RecognizerLanguage.LanguageTag } else { '(no engine)' }
       if ($script:Json) {
@@ -694,7 +694,7 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
           $keep = New-Object System.Collections.ArrayList
           foreach ($e in $els) {
             $r = $null
-            try { $r = $e.Current.BoundingRectangle } catch { }
+            try { $r = $e.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
             if ($null -eq $r -or $r.IsEmpty) { [void]$keep.Add($e); continue }
             $cx = [int]($r.X + $r.Width / 2); $cy = [int]($r.Y + $r.Height / 2)
             if ($cx -ge $fRect.X -and $cx -lt ($fRect.X + $fRect.W) -and $cy -ge $fRect.Y -and $cy -lt ($fRect.Y + $fRect.H)) { [void]$keep.Add($e) }
@@ -715,8 +715,8 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
         $fRectless = 0
         foreach ($el in @($fUiaHits)) {
           $hn = ''; $hr = $null
-          try { $hn = $el.Current.Name } catch { }
-          try { $hr = $el.Current.BoundingRectangle } catch { }
+          try { $hn = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+          try { $hr = $el.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
           # v3.0.1 (same Rect.Empty family, this site found while fixing the reported three
           # and NOT in the audit report): Rect.Empty's members are +/-Infinity, so the
           # [int] casts below threw and ended the command; and when the property read
@@ -732,7 +732,7 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
           foreach ($el in @($fUiaHits)) {
             Uia-Line $el 0
             $r = $null
-            try { $r = $el.Current.BoundingRectangle } catch { }
+            try { $r = $el.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
             if (-not (Test-UiaRectUsable $r)) {
               # the old code swallowed this in a catch and printed nothing, which read as
               # "this hit has no centre for some reason"; say which reason
@@ -776,7 +776,7 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
         }
         foreach ($ln in $fOcrHits) {
           $fFolded = $false
-          try { if ($ln.PSObject.Properties['Folded'] -and $ln.Folded) { $fFolded = $true } } catch { }
+          try { if ($ln.PSObject.Properties['Folded'] -and $ln.Folded) { $fFolded = $true } } catch { <# optional probe: failure falls through to the next tier #> }
           $fHits += @{ road = 'ocr'; text = "$($ln.Text)"; x = [int]$ln.X; y = [int]$ln.Y; w = [int]$ln.W; h = [int]$ln.H; folded = $fFolded }
         }
         if (-not $script:Json) {
@@ -787,7 +787,7 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
           Write-Output "  hits: $(@($fOcrHits).Count) line(s) - the list below is cut at 8, more hit lines exist (find-text --all prints every one)"
           foreach ($ln in @($fOcrHits | Select-Object -First 8)) {
             $foldTag = ''
-            try { if ($ln.PSObject.Properties['Folded'] -and $ln.Folded) { $foldTag = ' [folded-match]' } } catch { }
+            try { if ($ln.PSObject.Properties['Folded'] -and $ln.Folded) { $foldTag = ' [folded-match]' } } catch { <# optional probe: failure falls through to the next tier #> }
             "  line '$($ln.Text)' rect=($($ln.X),$($ln.Y),$($ln.W)x$($ln.H)) centre=$([int]($ln.X + ($ln.W / 2))),$([int]($ln.Y + ($ln.H / 2)))$foldTag"
           }
           if (@($fOcrHits).Count -gt 8) { "  ... and $(@($fOcrHits).Count - 8) more hit line(s) not listed - find-text --all prints every one" }
@@ -1851,8 +1851,8 @@ function Invoke-BoundedUiaProbe([int64]$hwnd, [string]$nameSub, [int]$budgetMs, 
     $out.ElapsedMs = [int]$sw.ElapsedMilliseconds
     if (-not $exited) {
       $out.Killed = $true
-      try { $proc.Kill() } catch { }
-      try { [void]$proc.WaitForExit(2000) } catch { }
+      try { $proc.Kill() } catch { <# best-effort: the process may already be gone #> }
+      try { [void]$proc.WaitForExit(2000) } catch { <# best-effort: the process may already be gone #> }
       $out.Status = 'timeout'
       $out.Detail = "no answer within ${left}ms; this tool's own probe process was terminated (the target application and its provider were not touched)"
       return $out
@@ -1877,8 +1877,8 @@ function Invoke-BoundedUiaProbe([int64]$hwnd, [string]$nameSub, [int]$budgetMs, 
     $out.ElapsedMs = [int]$sw.ElapsedMilliseconds
     return $out
   } finally {
-    foreach ($f in @($af, $of, $sf)) { try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } } catch { } }
-    if ($null -ne $proc) { try { $proc.Dispose() } catch { } }
+    foreach ($f in @($af, $of, $sf)) { try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> } }
+    if ($null -ne $proc) { try { $proc.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
 }
 
@@ -2603,7 +2603,7 @@ function Invoke-Handler-doctor([string]$Cmd, [string[]]$Rest) {
         $ocrCap = Get-OcrMaxDimension
         $eng = Get-OcrEngine
         if ($null -ne $eng) { $ocrAvail = $true; $ocrCur = $eng.RecognizerLanguage.LanguageTag }
-      } catch { }
+      } catch { <# optional probe: failure falls through to the next tier #> }
       $fg = Get-ForegroundIdentity
       $clip = Save-ClipboardState
       $qk = Get-QuirksState

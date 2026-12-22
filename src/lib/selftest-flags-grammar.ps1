@@ -696,12 +696,12 @@ function Invoke-SelftestFamily-FlagsGrammar($Ctx) {
   # why this gate (and the three older scans) must be scoped to the dispatcher, and why the difference
   # is asserted rather than a number being trusted. D-5 (v4.6.13) moved 96/99/110 to 97/100/111;
   # v4.7.0 (B-1) moves them to 98/101/112 for the pt-calibrate case.
-  $a15Gap = Get-CaseShapeGap $j5SelfParsed $srcLines 'Invoke-DesktopCommand' @('selftest', 'script', 'replay') 100 103
+  $a15Gap = Get-CaseShapeGap $j5SelfParsed $srcLines 'Invoke-DesktopCommand' @('selftest', 'script', 'replay') 101 104
   $a15Unscoped = 0
   foreach ($a15l in $srcLines) { if ([regex]::IsMatch([string]$a15l, '^    ''[a-z0-9-]+'' \{$')) { $a15Unscoped = $a15Unscoped + 1 } }
-  ST-Check 'lint (A-15): every case the switch really has begins on a line the case scans can see (AST clauses = strict-shape cases + the three registered single-line cases), the three existing counts agree on 100 and 103, and the unscoped count is larger, so the scope is what is being measured' (
-    ($a15Gap -ceq '') -and ($d1CaseStarts.Count -eq 100) -and ($hCaseStarts.Count -eq 100) -and
-    ($gaCasesCount -eq 103) -and ($a15Unscoped -gt 100))
+  ST-Check 'lint (A-15): every case the switch really has begins on a line the case scans can see (AST clauses = strict-shape cases + the three registered single-line cases), the three existing counts agree on 101 and 104, and the unscoped count is larger, so the scope is what is being measured' (
+    ($a15Gap -ceq '') -and ($d1CaseStarts.Count -eq 101) -and ($hCaseStarts.Count -eq 101) -and
+    ($gaCasesCount -eq 104) -and ($a15Unscoped -gt 101))
   Write-Output ('      A-15 case shape: gap=[' + $a15Gap + '] flag-scan=' + $d1CaseStarts.Count + ' help-index=' + $hCaseStarts.Count +
     ' f-00-a=' + $gaCasesCount + ' unscoped-file-wide=' + $a15Unscoped)
   # the teeth: every note this predicate can emit is planted, on text - not on the tree. The clean
@@ -768,7 +768,7 @@ function Invoke-SelftestFamily-FlagsGrammar($Ctx) {
     if (([string]$a15bf.Name).StartsWith('Invoke-Handler-')) { $a15bHandlers = $a15bHandlers + 1 }
   }
   ST-Check 'lint (A-15b): every dispatcher case is an allowed inline case, a plain handler stub, a flag stub or a registered unwrapped body; each stub names its own handler and passes the literal command name and $Rest; the [ref] protocol is complete on both sides; and the unwrapped count equals the registered number' (
-    ($a15bGap -ceq '') -and (@($script:StHandlerInlineCases).Count -eq 3) -and (@($script:StHandlerFlagCases).Count -eq 4))
+    ($a15bGap -ceq '') -and (@($script:StHandlerInlineCases).Count -eq 4) -and (@($script:StHandlerFlagCases).Count -eq 4))
   Write-Output ('      A-15b stubs: gap=[' + $a15bGap + '] handlers=' + $a15bHandlers + ' inline=' + @($script:StHandlerInlineCases).Count +
     ' flag=' + @($script:StHandlerFlagCases).Count + ' unwrapped-want=' + [int]$script:StHandlerUnwrapped)
   # every note the predicate can emit, planted on text. The expectations are literal strings because a

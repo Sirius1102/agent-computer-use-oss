@@ -332,7 +332,7 @@ function Invoke-Handler-uia-tree([string]$Cmd, [string[]]$Rest) {
       $ctx = @{ NoActions = $aOff; AllActions = $aAll; NoPaths = (-not $usePaths); Nodes = 0; Probed = 0; ProbeMs = 0.0; Sw = [System.Diagnostics.Stopwatch]::StartNew() }
       foreach ($r in $rr.Roots) {
         $rn = ''
-        try { $rn = $r.Current.Name } catch { }
+        try { $rn = $r.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
         [void]$outLines.Add("root: $rn")
         foreach ($dl in @(Uia-Dump $r 0 $depth $ctx '/0')) { [void]$outLines.Add([string]$dl) }
       }
@@ -496,7 +496,7 @@ function Invoke-Handler-uia-settext([string]$Cmd, [string[]]$Rest, [ref]$SkipTai
       $named = $null   # first element whose Name matches, even if not settable
       foreach ($cand in $all) {
         $cn = ''
-        try { $cn = $cand.Current.Name } catch { }
+        try { $cn = $cand.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
         if ((Test-NameSubstring $cn $Rest[1])) {
           if ($null -eq $named) { $named = $cand }
           if ($null -ne (Uia-SettableValue $cand)) { $el = $cand; break }
@@ -505,7 +505,7 @@ function Invoke-Handler-uia-settext([string]$Cmd, [string[]]$Rest, [ref]$SkipTai
       if (-not $el) {
         foreach ($cand in $all) {
           $cn = ''
-          try { $cn = $cand.Current.Name } catch { }
+          try { $cn = $cand.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ((Test-NameSubstring $cn $Rest[1])) {
             foreach ($d in (Uia-WalkAll @($cand))) {
               if ($null -ne (Uia-SettableValue $d)) { $el = $d; break }
@@ -517,13 +517,13 @@ function Invoke-Handler-uia-settext([string]$Cmd, [string[]]$Rest, [ref]$SkipTai
       if (-not $el) {
         if ($null -ne $named) {
           $nn = ''
-          try { $nn = $named.Current.Name } catch { }
+          try { $nn = $named.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           throw "element '$nn' matched but exposes no settable ValuePattern; fall back to: click the field then paste <file>"
         }
         throw "no element matching: $($Rest[1])"
       }
       $nm = ''
-      try { $nm = $el.Current.Name } catch { }
+      try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
       Log-Action $Rest "pid=$($w.Pid) title='$($w.Title)' element='$nm' file=$($Rest[2])" $Cmd
       $via = ''
       $vp = Uia-SettableValue $el
@@ -533,15 +533,15 @@ function Invoke-Handler-uia-settext([string]$Cmd, [string[]]$Rest, [ref]$SkipTai
       } else {
         # TextPattern is checked for diagnostics only - it exposes no setter.
         $tp = $null
-        try { $tp = $el.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern) } catch { }
+        try { $tp = $el.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern) } catch { <# audit write must never mask the primary failure #> }
         if ($null -ne $tp) {
           throw "element '$nm' exposes TextPattern but no settable ValuePattern; fall back to: click the field then paste <file>"
         }
         throw "element '$nm' exposes no settable text pattern; fall back to: click the field then paste <file>"
       }
       $back = $null
-      try { $back = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
-      if ($null -eq $back) { try { $back = $el.Current.Name } catch { } }
+      try { $back = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { <# best-effort: element or property may be gone mid-walk #> }
+      if ($null -eq $back) { try { $back = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> } }
       if ($back -ne $text) { throw "uia-settext readback mismatch on element '$nm' (wrote $($text.Length) chars)" }
       "set text via $via on element '$nm': wrote $($text.Length) chars, readback match=True"
 }
@@ -560,10 +560,10 @@ function Get-UiaPatternOrNull($el, $pattern) {
 
 function Get-UiaElementLabel($el) {
   $nm = ''
-  try { $nm = $el.Current.Name } catch { }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
   if ("$nm".Length -eq 0) { $nm = '(unnamed)' }
   $ct = ''
-  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
+  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
   return ($ct + " '" + $nm + "'")
 }
 
@@ -583,15 +583,15 @@ function Get-UiaRangeInfo($el) {
 function Format-UiaStateLines($el, [bool]$withText) {
   $lines = New-Object System.Collections.ArrayList
   $ct = ''
-  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
+  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
   $nm = ''
-  try { $nm = $el.Current.Name } catch { }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
   $en = $null; $off = $null; $pw = $null
-  try { $en = [bool]$el.Current.IsEnabled } catch { }
-  try { $off = [bool]$el.Current.IsOffscreen } catch { }
-  try { $pw = [bool]$el.Current.IsPassword } catch { }
+  try { $en = [bool]$el.Current.IsEnabled } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $off = [bool]$el.Current.IsOffscreen } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $pw = [bool]$el.Current.IsPassword } catch { <# best-effort: element or property may be gone mid-walk #> }
   $ident = ''
-  try { $ident = [string]$el.Current.AutomationId } catch { }
+  try { $ident = [string]$el.Current.AutomationId } catch { <# best-effort: element or property may be gone mid-walk #> }
   [void]$lines.Add("element: $ct  name='" + $nm + "'  automationId='" + $ident + "'")
   [void]$lines.Add("enabled=" + $(if ($null -eq $en) { 'unknown' } else { $en.ToString().ToLower() }) + "  offscreen=" + $(if ($null -eq $off) { 'unknown' } else { $off.ToString().ToLower() }) + "  password=" + $(if ($null -eq $pw) { 'unknown' } else { $pw.ToString().ToLower() }))
   $tg = Get-UiaToggleState $el
@@ -607,12 +607,12 @@ function Format-UiaStateLines($el, [bool]$withText) {
   $vp = Get-UiaPatternOrNull $el ([System.Windows.Automation.ValuePattern]::Pattern)
   if ($null -eq $vp) { [void]$lines.Add('value: no ValuePattern') } else {
     $ro = $null
-    try { $ro = [bool]$vp.Current.IsReadOnly } catch { }
+    try { $ro = [bool]$vp.Current.IsReadOnly } catch { <# best-effort: element or property may be gone mid-walk #> }
     if ($pw) {
       [void]$lines.Add('value: (password field - value not read)  writable=' + $(if ($null -eq $ro) { 'unknown' } else { (-not $ro).ToString().ToLower() }))
     } else {
       $val = ''
-      try { $val = [string]$vp.Current.Value } catch { }
+      try { $val = [string]$vp.Current.Value } catch { <# best-effort: element or property may be gone mid-walk #> }
       [void]$lines.Add('value: ' + $val.Length + ' chars  writable=' + $(if ($null -eq $ro) { 'unknown' } else { (-not $ro).ToString().ToLower() }) + $(if ($withText) { "  text='" + $val + "'" } else { '  (pass --text to print it)' }))
     }
   }
@@ -649,9 +649,9 @@ function Invoke-Handler-uia-state([string]$Cmd, [string[]]$Rest) {
         $si = Get-UiaPatternOrNull $el ([System.Windows.Automation.SelectionItemPattern]::Pattern)
         $ec = Get-UiaPatternOrNull $el ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
         $vp = Get-UiaPatternOrNull $el ([System.Windows.Automation.ValuePattern]::Pattern)
-        $nm = ''; try { $nm = [string]$el.Current.Name } catch { }
-        $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
-        $pw = $null; try { $pw = [bool]$el.Current.IsPassword } catch { }
+        $nm = ''; try { $nm = [string]$el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+        $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
+        $pw = $null; try { $pw = [bool]$el.Current.IsPassword } catch { <# best-effort: element or property may be gone mid-walk #> }
         [pscustomobject]@{
           pid = $w.Pid; title = $w.Title; type = $ct; name = $nm; password = $pw
           toggle = $tg
@@ -686,7 +686,7 @@ function Invoke-Handler-uia-do([string]$Cmd, [string[]]$Rest) {
       # call Toggle/Select on a greyed-out control and report a provider no-op as a success.
       # Refuse BEFORE any pattern call: disabled is its own answer, not a missing-pattern error.
       $enabledNow = $null
-      try { $enabledNow = [bool]$el.Current.IsEnabled } catch { }
+      try { $enabledNow = [bool]$el.Current.IsEnabled } catch { <# best-effort: element or property may be gone mid-walk #> }
       if ($enabledNow -eq $false) { throw ("uia-do " + $action + ": " + $label + " is disabled (enabled=false) - nothing was changed; enable it first or pick another control") }
       $echo = ''
       # Every branch acts once, then reads the state back; a failed read-back is an
@@ -760,14 +760,14 @@ function Invoke-Handler-uia-do([string]$Cmd, [string[]]$Rest) {
         # scroll is now proven rather than asserted: a provider that accepts ScrollIntoView and
         # leaves the item off screen is an error, not a success.
         $offBefore = $null
-        try { $offBefore = [bool]$el.Current.IsOffscreen } catch { }
+        try { $offBefore = [bool]$el.Current.IsOffscreen } catch { <# best-effort: element or property may be gone mid-walk #> }
         if ($null -eq $offBefore) { throw ("uia-do scroll-into-view: " + $label + " would not report IsOffscreen - the scroll cannot be verified; nothing was changed") }
         if (-not $offBefore) {
           $echo = 'already on screen (offscreen=false, no scroll sent)'
         } else {
           $sc.ScrollIntoView()
           $offAfter = $null
-          try { $offAfter = [bool]$el.Current.IsOffscreen } catch { }
+          try { $offAfter = [bool]$el.Current.IsOffscreen } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($null -eq $offAfter) { throw ("uia-do scroll-into-view: " + $label + " would not report IsOffscreen after ScrollIntoView - the scroll is unverified") }
           if ($offAfter) { throw ("uia-do scroll-into-view: " + $label + " still reports offscreen=true after ScrollIntoView (the provider accepted the call but did not bring it on screen)") }
           $echo = 'scrolled into view (offscreen: true -> false, read back)'
@@ -819,7 +819,7 @@ function Invoke-Handler-type([string]$Cmd, [string[]]$Rest) {
       $warn = Test-PostSendForeground $target $p.Force
       "typed $($text.Length) chars (unicode SendInput, IME bypassed), target pid=$($target.Pid) title='$($target.Title)'  (foreground after send: $(Get-ForegroundInfo))$ver"
       Invoke-ActionExpectation $p $target 'typed'
-      if ($warn) { Write-Output $warn; if ($warn -notlike 'NOTICE*') { exit 1 } }
+      if ($warn) { Write-Output $warn; if ($warn -notlike 'NOTICE*') { if (Test-DesktopMcpSession) { throw $warn }; exit 1 } }
 }
 
 # v4.4.0 (A-15): type-in - the case body, verbatim
@@ -1009,7 +1009,7 @@ function Get-InputStateLine {
   foreach ($k in $names) { if (([DT]::IsVkDown([int]$k.Vk)) -ne 0) { $down += $k.N } }
   $btn = @()
   foreach ($b in @('left', 'right', 'middle', 'back', 'forward')) {
-    try { if (Get-MouseButtonDown $b) { $btn += $b } } catch { }
+    try { if (Get-MouseButtonDown $b) { $btn += $b } } catch { <# optional probe: failure falls through to the next tier #> }
   }
   return ("down=" + $(if ($down.Count) { $down -join '+' } else { 'none' }) + " buttons=" + $(if ($btn.Count) { $btn -join '+' } else { 'none' }))
 }
@@ -1040,7 +1040,7 @@ function Get-KeyLedgerPath {
 # Per-machine mutex: two different tool processes contend on the same object. A session-local
 # fallback is kept for hosts that refuse a Global name; it still serializes this session.
 function Get-KeyLedgerMutex {
-  try { return (New-Object System.Threading.Mutex($false, 'Global\AgentComputerUse-KeyLedger-v2')) } catch { }
+  try { return (New-Object System.Threading.Mutex($false, 'Global\AgentComputerUse-KeyLedger-v2')) } catch { <# optional probe: failure falls through to the next tier #> }
   return (New-Object System.Threading.Mutex($false, 'Local\AgentComputerUse-KeyLedger-v2'))
 }
 
@@ -1054,8 +1054,8 @@ function Invoke-KeyLedgerLocked([scriptblock]$Body, [int]$TimeoutMs = 5000) {
     if (-not $held) { throw "key ledger: another call held the ownership ledger for ${TimeoutMs}ms - this call wrote nothing" }
     return (& $Body)
   } finally {
-    if ($held) { try { [void]$m.ReleaseMutex() } catch { } }
-    try { $m.Dispose() } catch { }
+    if ($held) { try { [void]$m.ReleaseMutex() } catch { <# best-effort: the resource is already released #> } }
+    try { $m.Dispose() } catch { <# best-effort: the resource is already released #> }
   }
 }
 
@@ -1339,7 +1339,7 @@ function Invoke-Handler-key([string]$Cmd, [string[]]$Rest) {
       $n = [uint32][DT]::SendKeyInput([int]$v.Vk, $false, [bool]$v.Ext)
       if ($n -ne 1) {
         # DOWN did not happen: drop the clue and never add this key to the releasable set.
-        try { Remove-KeyLedgerRecords $v.Name } catch { }
+        try { Remove-KeyLedgerRecords $v.Name } catch { <# best-effort: the path is already gone or momentarily locked #> }
         throw "key: modifier '$($v.Name)' DOWN: SendInput inserted $n of 1; the gesture did not run"
       }
       # R-01 phase 2: CONFIRMED DOWN. Only this acknowledgement makes the key ours.
@@ -1352,7 +1352,7 @@ function Invoke-Handler-key([string]$Cmd, [string[]]$Rest) {
     for ($r = 1; $r -le $repeat; $r++) {
       $n = [uint32][DT]::SendKeyInput([int]$combo.Base.Vk, $false, [bool]$combo.Base.Ext)
       if ($n -ne 1) {
-        try { Remove-KeyLedgerRecords $combo.Key } catch { }
+        try { Remove-KeyLedgerRecords $combo.Key } catch { <# best-effort: the path is already gone or momentarily locked #> }
         throw "key: '$($combo.Key)' DOWN (repeat $r of $repeat): SendInput inserted $n of 1"
       }
       $baseDown = $true
@@ -1445,7 +1445,7 @@ function Invoke-Handler-key([string]$Cmd, [string[]]$Rest) {
   $warn = Test-PostSendForeground $target $p.Force
   "key $($combo.Spec): target pid=$($target.Pid) title='$($target.Title)'  $($script:LastKeyReceipt)"
   Invoke-ActionExpectation $p $target 'sent key'
-  if ($warn) { Write-Output $warn; if ($warn -notlike 'NOTICE*') { exit 1 } }
+  if ($warn) { Write-Output $warn; if ($warn -notlike 'NOTICE*') { if (Test-DesktopMcpSession) { throw $warn }; exit 1 } }
 }
 
 # Read-only: what is down right now, and what (if anything) this tool has on record.

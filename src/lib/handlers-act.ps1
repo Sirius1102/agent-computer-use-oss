@@ -316,7 +316,7 @@ function Get-WheelScrollObservation([int]$X, [int]$Y, $Target, [string]$Axis) {
         $rootSeen = $false
         for ($depth = 0; $depth -le 64 -and $null -ne $node; $depth++) {
           $nodeId = ''
-          try { $nodeId = (@($node.GetRuntimeId()) -join ',') } catch { }
+          try { $nodeId = (@($node.GetRuntimeId()) -join ',') } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($nodeId -and $nodeId -ceq $rootId) { $rootSeen = $true }
           if ($nodeId) {
             try {
@@ -327,7 +327,7 @@ function Get-WheelScrollObservation([int]$X, [int]$Y, $Target, [string]$Axis) {
               if ($scrollable -and $position -ge 0 -and $position -le 100) {
                 return @{ Available = $true; Reason = ''; Position = $position; ContainerId = $nodeId; Axis = $Axis }
               }
-            } catch { }
+            } catch { <# best-effort: element or property may be gone mid-walk #> }
           }
           if ($rootSeen) { break }
           try { $node = $walker.GetParent($node) } catch { $node = $null }
@@ -393,7 +393,7 @@ function Get-WheelVisibleTextObservation($Target, [string]$Needle) {
               ($rect.Y -lt $bottom) -and (($rect.Y + $rect.Height) -gt [double]$Target.Top)
             if ($inside -and $name.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
               $id = ''
-              try { $id = (@($node.GetRuntimeId()) -join ',') } catch { }
+              try { $id = (@($node.GetRuntimeId()) -join ',') } catch { <# best-effort: element or property may be gone mid-walk #> }
               return @{ Available = $true; Found = $true; Reason = ''; Scanned = $cursor; NodeId = $id }
             }
           }
@@ -1430,7 +1430,7 @@ function Invoke-Handler-proc-kill([string]$Cmd, [string[]]$Rest) {
     throw "proc-kill: terminate request was ACCEPTED for pid=$pidNum but the process has not exited within ${timeout}s - a request is not an exit. It may be unwinding; re-check with proc-info $pidNum before retrying"
   } finally {
     # Release LAST, after every read above has been taken from the same handle.
-    try { $pr.Dispose() } catch { }
+    try { $pr.Dispose() } catch { <# best-effort: the process may already be gone #> }
   }
 }
 

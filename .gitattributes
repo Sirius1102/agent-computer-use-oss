@@ -17,3 +17,7 @@
 *.txt text eol=lf
 .gitignore text eol=lf
 LICENSE text eol=lf
+
+.gitattributes text eol=lf
+*.toml text eol=lf
+*.bat text eol=crlf

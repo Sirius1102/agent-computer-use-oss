@@ -353,7 +353,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
       $dumpEmpty.Contains('lines=0') -and $dumpEmpty.Contains('produced no output') -and
       (Test-Path -LiteralPath $dumpEmptyFile) -and -not $dumpBom)
   } finally {
-    try { Remove-Item -Recurse -Force $dumpDir } catch { }
+    try { Remove-Item -Recurse -Force $dumpDir } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
 
   # ---------- v3.0.0 S-2: --json must never be accepted and ignored ----------------------
@@ -786,8 +786,8 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
     $m9TextLeg.ran -and $m9TextLeg.code -eq 1 -and @($m9TextOut).Count -eq 1 -and
     ([string]$m9TextOut[0]).StartsWith('ERROR: ') -and $m9SameMsg -and
     (-not ([string]$m9TextLeg.out).Contains('"schemaVersion"')))
-  try { if (Test-Path -LiteralPath $xImg) { Remove-Item -LiteralPath $xImg -Force } } catch { }
-  try { if (Test-Path -LiteralPath ($xImg + '.map.txt')) { Remove-Item -LiteralPath ($xImg + '.map.txt') -Force } } catch { }
+  try { if (Test-Path -LiteralPath $xImg) { Remove-Item -LiteralPath $xImg -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
+  try { if (Test-Path -LiteralPath ($xImg + '.map.txt')) { Remove-Item -LiteralPath ($xImg + '.map.txt') -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   # G-23: whole-stream evidence, taken BEFORE any head is cut. Deliberately not a banner rule line: the
   # family census enumerates every banner and would report this section as a banner claimed by nobody.
   # The two shapes are planted here so the gate owns the counterexample the monitor measured by hand: both
@@ -885,7 +885,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
   if ($g23OwnedCreated -and $g23OwnedPathOk -and ([System.IO.Path]::GetDirectoryName($g23OwnedFull).TrimEnd('\') -ieq $g23EvidenceFull)) {
     foreach ($g23f in @(Get-ChildItem -LiteralPath $g23OwnedFull -Filter 'json-probe-plant-*' -File -ErrorAction SilentlyContinue)) {
       if ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($g23f.FullName)).TrimEnd('\') -ieq $g23OwnedFull) {
-        try { Remove-Item -LiteralPath $g23f.FullName -Force; $g23Removed++ } catch { }
+        try { Remove-Item -LiteralPath $g23f.FullName -Force; $g23Removed++ } catch { <# best-effort: the path is already gone or momentarily locked #> }
       }
     }
   }
@@ -896,7 +896,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
   if (Test-Path -LiteralPath $g23OwnedFull -PathType Container) {
     $g23OwnedLeft = @(Get-ChildItem -LiteralPath $g23OwnedFull -Force -ErrorAction SilentlyContinue).Count
     if ($g23OwnedLeft -eq 0) {
-      try { Remove-Item -LiteralPath $g23OwnedFull -Force } catch { }
+      try { Remove-Item -LiteralPath $g23OwnedFull -Force } catch { <# best-effort: the path is already gone or momentarily locked #> }
       $g23OwnedDirState = $(if (Test-Path -LiteralPath $g23OwnedFull) { 'still-there' } else { 'gone' })
     } else { $g23OwnedDirState = 'kept-with-' + $g23OwnedLeft + '-files' }
   }
@@ -908,7 +908,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
   $g23ForeignClean = $false
   if ($g23ForeignPreserved -and ($g23ForeignParent -ieq $g23EvidenceFull) -and
       ([System.IO.Path]::GetFileName($g23ForeignFull) -match '^json-probe-plant-foreign-[0-9a-f]{32}\.txt$')) {
-    try { Remove-Item -LiteralPath $g23ForeignFull -Force; $g23ForeignClean = -not (Test-Path -LiteralPath $g23ForeignFull) } catch { }
+    try { Remove-Item -LiteralPath $g23ForeignFull -Force; $g23ForeignClean = -not (Test-Path -LiteralPath $g23ForeignFull) } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
   Write-Output ('      G-23 trigger: parsed-clean=' + ($null -ne $g23CleanObj) + ' wrote-on-clean=' + $g23bWrote +
     ' files-on-clean=' + $g23bFiles + ' wrote-on-unparseable=' + $g23dWrote + ' files-on-unparseable=' + $g23dFiles +
@@ -1288,7 +1288,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
         ($b2ChildBad.code -eq 1) -and $b2ChildBad.out.Contains('--scope must be current|day|all'))
     }
   } finally {
-    try { if (Test-Path -LiteralPath $b2LogDir) { Remove-Item -LiteralPath $b2LogDir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $b2LogDir) { Remove-Item -LiteralPath $b2LogDir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
 
   # PT-6: use the real entry point with harmless sleep-only step files. Capture the

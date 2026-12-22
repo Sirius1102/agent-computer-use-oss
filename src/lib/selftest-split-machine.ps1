@@ -26,11 +26,40 @@ function Invoke-SelftestFamily-SplitMachine($Ctx) {
       $m2B = [System.IO.File]::ReadAllBytes([string]$script:StFileMap[$m2F])
       if (-not ($m2B.Length -ge 3 -and $m2B[0] -eq 0xEF -and $m2B[1] -eq 0xBB -and $m2B[2] -eq 0xBF)) { $m2NoBom += [string]$m2F }
     }
-    ST-Check 'lint (M2): all 24 aggregated source files carry a UTF-8 BOM, and the entry still passes its own pure-ASCII rule' (
-      (@($script:StSourceFiles).Count -eq 24) -and (@($m2NoBom).Count -eq 0))
+    ST-Check 'lint (M2): all 25 aggregated source files carry a UTF-8 BOM, and the entry still passes its own pure-ASCII rule' (
+      (@($script:StSourceFiles).Count -eq 25) -and (@($m2NoBom).Count -eq 0))
     if (@($m2NoBom).Count -gt 0) { Write-Output ('      missing BOM: ' + ($m2NoBom -join ',')) }
   } else {
-    ST-Skip 'lint (M2): all 24 aggregated source files carry a UTF-8 BOM, and the entry still passes its own pure-ASCII rule' 'single-file source mode (no lib/ beside the entry) - the artifact inlines every file, so there is no per-file BOM table to measure'
+    ST-Skip 'lint (M2): all 25 aggregated source files carry a UTF-8 BOM, and the entry still passes its own pure-ASCII rule' 'single-file source mode (no lib/ beside the entry) - the artifact inlines every file, so there is no per-file BOM table to measure'
+  }
+  # 2026-11-11 audit - lint (E-01): the line-ending promise, measured. Deliberately NOT a
+  # dashes banner: the A-14a partition claims banners by title fragment, and a banner this
+  # family does not declare would read as an unclaimed partition rather than as new work.
+  # 2026-11-11 audit: the entry sat at 15,604 CRLF lines in the working tree while its blob was
+  # LF, and `git status` stayed clean the whole time - the eol=lf attribute normalises the
+  # comparison, so nothing in this suite could see it. The damage lands at stitch time:
+  # install.ps1 splits on "`n" and re-joins, which keeps the CR inside every line of the
+  # delivered artifact and changes its sha256 against a baseline taken from a fresh checkout.
+  # The detector is planted once, so a scan that answers "no CR" without reading bytes fails.
+  $e01Cr = @()
+  if ("$script:StSourceMode" -ceq 'aggregate') {
+    foreach ($e01F in @($script:StSourceFiles)) {
+      $e01B = [System.IO.File]::ReadAllBytes([string]$script:StFileMap[$e01F])
+      if ([Array]::IndexOf($e01B, [byte]13) -ge 0) { $e01Cr += [string]$e01F }
+    }
+    $e01Probe = Join-Path ([System.IO.Path]::GetTempPath()) ('acu-e01-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.ps1')
+    $e01Seen = $false
+    try {
+      [System.IO.File]::WriteAllText($e01Probe, ('one' + [char]13 + [char]10 + 'two'), (New-Object System.Text.UTF8Encoding($false)))
+      $e01Seen = ([Array]::IndexOf([System.IO.File]::ReadAllBytes($e01Probe), [byte]13) -ge 0)
+    } finally {
+      Remove-Item -LiteralPath $e01Probe -Force -ErrorAction SilentlyContinue
+    }
+    ST-Check 'lint (E-01): every aggregated source is LF-only and the detector flags a planted CRLF sample (a CRLF work tree rewrites the stitched artifact while git status stays clean)' (
+      (@($script:StSourceFiles).Count -eq 25) -and (@($e01Cr).Count -eq 0) -and $e01Seen)
+    if (@($e01Cr).Count -gt 0) { Write-Output ('      carries CR: ' + ($e01Cr -join ',')) }
+  } else {
+    ST-Skip 'lint (E-01): every aggregated source is LF-only and the detector flags a planted CRLF sample (a CRLF work tree rewrites the stitched artifact while git status stays clean)' 'single-file source mode (no lib/ beside the entry) - the delivered artifact is one file; its line endings belong to whoever built it'
   }
   # ---------- v4.4.0 (A-03): the source set is under test, not merely in use ----------
   # Planted fixtures: until the first lib/ file exists the aggregate path is unreachable in
@@ -420,7 +449,7 @@ function Invoke-SelftestFamily-SplitMachine($Ctx) {
   $a09PlantNote = Get-UndeclaredVarUseDiscrepancy $a09PlantParsed $a09Var $true
   ST-Check 'lint (A-09): every use of the dispatcher command variable sits in an owner that declares it, a planted borrower is named with its count while a planted owner is left alone, and the top-level exemption is itself load-bearing' (
     ($a09Undeclared -ceq '') -and ($a09PlantNote.Contains('fn:F-Borrower=uses1-undeclared')) -and
-    (-not $a09PlantNote.Contains('fn:F-Owner=')) -and ($a09NoExemption.Contains('script-uses19-without-entry-param')))
+    (-not $a09PlantNote.Contains('fn:F-Owner=')) -and ($a09NoExemption.Contains('script-uses21-without-entry-param')))
   if ($a09Undeclared -ne '') { Write-Output ('      undeclared uses: ' + $a09Undeclared) }
   $a09DYes = Get-FunctionDeclaresParameter $a09PlantParsed 'F-Owner' 'Cmd'
   $a09DNo = Get-FunctionDeclaresParameter $a09PlantParsed 'F-Borrower' 'Cmd'
@@ -468,7 +497,7 @@ function Invoke-SelftestFamily-SplitMachine($Ctx) {
   $a09HelperCmd = Get-VarUseCountInFunction $a07Parsed 'Invoke-ObservedMouseInput' $a09Var
   ST-Check 'unit (A-09): the declare-check keeps yes, no and absent distinguishable, the registered owners account for every use of the dispatcher variable, and each observed-input handler hands the name over at exactly two mutually exclusive sites (the counts are in the detail line, not in the name)' (
     ($a09DYes -ceq 'yes') -and ($a09DNo -ceq 'no') -and ($a09DAbsent -ceq 'absent') -and
-    ($a09OwnerGap -ceq '') -and ($a09Uses -eq 100) -and (@($script:StCmdVarUses).Count -eq 46) -and
+    ($a09OwnerGap -ceq '') -and ($a09Uses -eq 103) -and (@($script:StCmdVarUses).Count -eq 46) -and
     ($a09ObsOk) -and ($a09HelperCmd -ceq '0'))
   if ($a09OwnerGap -ne '') { Write-Output ('      use owners: ' + $a09OwnerGap) }
   Write-Output ('      A-09: uses=' + $a09Uses + ' owners=' + @($script:StCmdVarUses).Count + ' entry-declares=' + $a09EntryDeclares +
@@ -501,7 +530,7 @@ function Invoke-SelftestFamily-SplitMachine($Ctx) {
   #    mode-independent claims (the planted predicate, and the anchors resolving) stay executed in both.
   if ($script:StSourceMode -ceq 'aggregate') {
     ST-Check 'lint (A-11a): the selftest section no longer reads an automatic path variable, and the readers that remain are exactly the registered sections that have not moved yet' (
-      ($a11OwnerGap -ceq '') -and ($a11Total -eq 32) -and (@($script:StPathReadOwners).Count -eq 6) -and
+      ($a11OwnerGap -ceq '') -and ($a11Total -eq 33) -and (@($script:StPathReadOwners).Count -eq 6) -and
       ($a11SelfCount -ceq '0'))
     if ($a11OwnerGap -ne '') { Write-Output ('      path readers: ' + $a11OwnerGap) }
   } else {

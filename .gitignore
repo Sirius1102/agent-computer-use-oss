@@ -1,5 +1,16 @@
-# runtime artifacts — screenshots and the audit log live here, never commit
+# Runtime captures and logs can also be written outside shots/.
 shots/
+_tmp/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.log
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
 
 # runtime artifacts + one-off probe scripts (user ruling 2026-09-29: keep on
 # disk, never commit, never run — see commit message for the full rationale)

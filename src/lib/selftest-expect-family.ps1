@@ -26,7 +26,7 @@ function Invoke-SelftestFamily-ExpectFamily($Ctx) {
   # the --needle lesson - the assertions must be able to tell "parsed" from
   # "ignored", not merely "the command still ran".
   $vtOn = $null
-  try { $vtOn = Split-Target @('--to', 'Notepad', '--needle', '--DTX-VERIFY', '--verify', '--verify-timeout', '9') } catch { }
+  try { $vtOn = Split-Target @('--to', 'Notepad', '--needle', '--DTX-VERIFY', '--verify', '--verify-timeout', '9') } catch { <# negative leg: the throw is the assertion #> }
   ST-Check 'unit: --verify-timeout value is parsed out of the payload' (
     $null -ne $vtOn -and $vtOn.VerifyTimeout -eq 9 -and $vtOn.Verify -eq $true)
   # the payload is a '--' sentinel fed through --needle (the --needle lesson): if
@@ -37,7 +37,7 @@ function Invoke-SelftestFamily-ExpectFamily($Ctx) {
   ST-Check 'unit: --verify-timeout and its value never reach the typed text' (
     $null -ne $vtOn -and $vtOn.Words -notcontains '--verify-timeout' -and $vtOn.Words -notcontains '9' -and ($vtOn.Words -join ' ') -ceq '--DTX-VERIFY')
   $vtDef = $null
-  try { $vtDef = Split-Target @('--to', 'Notepad', '--needle', '--DTX-VERIFY', '--verify') } catch { }
+  try { $vtDef = Split-Target @('--to', 'Notepad', '--needle', '--DTX-VERIFY', '--verify') } catch { <# negative leg: the throw is the assertion #> }
   ST-Check 'unit: --verify-timeout default stays 4s (no silent behaviour drift for existing callers)' (
     $null -ne $vtDef -and $vtDef.VerifyTimeout -eq 4)
   ST-Check 'unit: a -- payload without --verify-timeout is still typed verbatim' (

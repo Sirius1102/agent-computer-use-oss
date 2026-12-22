@@ -980,7 +980,7 @@ function Invoke-SelftestFamily-CaptureOcr($Ctx) {
     $script:pt4Region = [pscustomobject]@{ X = 10; Y = 20; W = 1200; H = 900; Win = $pt4Win }
     $script:pt4ProbeCalls = 0
     $pt4JsonText = @((Invoke-Handler-read-text 'read-text' @('fixture', '--filter', 'needle', '--max-lines', '1'))) -join "`n"
-    $pt4JsonObj = $null; try { $pt4JsonObj = $pt4JsonText | ConvertFrom-Json } catch { }
+    $pt4JsonObj = $null; try { $pt4JsonObj = $pt4JsonText | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
     $pt4JsonKeys = if ($null -ne $pt4JsonObj) { (@($pt4JsonObj.PSObject.Properties.Name | Sort-Object) -join ',') } else { '' }
     $pt4JsonWant = Get-JsonContractKeySet 'read'
     ST-Check 'contract (PT-4): read-text JSON retains its exact published envelope and one filtered line; UIA hints remain text-only and are not probed on JSON' (
@@ -1131,7 +1131,7 @@ function Invoke-SelftestFamily-CaptureOcr($Ctx) {
     try { [void](Import-PtProfile $ptDir 'pt-anchor') } catch { $ptWhyFolder = $_.Exception.Message }
     try { [void](Import-PtProfile $ptBadP 'pt-anchor') } catch { $ptWhyJson = $_.Exception.Message }
     try { [void](Import-PtProfile $ptVerP 'pt-anchor') } catch { $ptWhyVer = $_.Exception.Message }
-    try { $ptLoaded = Import-PtProfile $ptGoodP 'pt-anchor' } catch { }
+    try { $ptLoaded = Import-PtProfile $ptGoodP 'pt-anchor' } catch { <# measured probe: a failure lands in the check below #> }
     ST-Check 'unit (D-1): Import-PtProfile refuses a missing file, an empty file, a folder, bad JSON and an unusable shape by name, and loads a good one' (
       ($ptWhyMissing -like '*profile not found*') -and ($ptWhyEmpty -like '*profile file is empty*') -and
       ($ptWhyFolder -like '*profile is a folder*') -and ($ptWhyJson -like '*not valid JSON*') -and
@@ -1224,8 +1224,8 @@ function Invoke-SelftestFamily-CaptureOcr($Ctx) {
     $ptA1 = & $ptRun ('-NoProfile -ExecutionPolicy Bypass -File "' + $self + '" pt-profile --file "' + $ptPngA + '" --save "' + $ptProfPath + '"') 'profile.txt'
     $ptProfObj = $null
     $ptProfObj2 = $null
-    try { $ptProfObj = Import-PtProfile $ptProfPath 'pt-anchor' } catch { }
-    try { $ptProfObj2 = Import-PtProfile $ptProfPath 'pt-anchor' } catch { }
+    try { $ptProfObj = Import-PtProfile $ptProfPath 'pt-anchor' } catch { <# measured probe: a failure lands in the check below #> }
+    try { $ptProfObj2 = Import-PtProfile $ptProfPath 'pt-anchor' } catch { <# measured probe: a failure lands in the check below #> }
     $ptJsonA = ''
     $ptJsonB = ''
     if ($null -ne $ptProfObj) { $ptJsonA = ($ptProfObj | ConvertTo-Json -Depth 6 -Compress) }
@@ -1498,7 +1498,7 @@ function Invoke-SelftestFamily-CaptureOcr($Ctx) {
       $script:Json = $true
       $pcLj = & $pcCall @($pcProfP, '--list')
       $pcLjO = $null
-      try { $pcLjO = $pcLj.Txt | ConvertFrom-Json } catch { }
+      try { $pcLjO = $pcLj.Txt | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
       ST-Check 'unit (B-1): --list --json carries the real index/label/basis per anchor (the numbering a caller types is the numbering this prints)' (
         ($null -ne $pcLjO) -and ($pcLjO.list -eq $true) -and (@(@($pcLjO.anchors)).Count -eq 3) -and
         (@(@($pcLjO.anchors))[0].index -eq 1) -and (@(@($pcLjO.anchors))[2].index -eq 3) -and
@@ -2053,7 +2053,7 @@ Write-Output ('rendered 5 surfaces')
     # child's stderr after its stdout, and INC-03 kept the caller-identity warning on stderr, so
     # the last non-empty line of every healthy run is that warning - taking Last-1 parsed the
     # warning and reported the leg 'unparseable' forever (b-wip-r1, 2026-10-30).
-    try { $pcJO = ($pcC7.Txt -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json } catch { }
+    try { $pcJO = ($pcC7.Txt -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
     $pcJdx = 999.0
     $pcJdy = 999.0
     $pcJsx = -1.0
@@ -2106,7 +2106,7 @@ Write-Output ('rendered 5 surfaces')
     # contexts point the finger at the read, different bytes at the render.
     if ($pcLegRed) {
       $pcKeep = Join-Path ([System.IO.Path]::GetTempPath()) ('st_ptcalimg-kept-' + [guid]::NewGuid().ToString('N'))
-      try { Move-Item -LiteralPath $pcImgDir -Destination $pcKeep -Force; Write-Output ('      B-1 fixture images kept for inspection: ' + $pcKeep) } catch { }
+      try { Move-Item -LiteralPath $pcImgDir -Destination $pcKeep -Force; Write-Output ('      B-1 fixture images kept for inspection: ' + $pcKeep) } catch { <# best-effort: the path is already gone or momentarily locked #> }
     } else {
       Remove-Item -LiteralPath $pcImgDir -Recurse -Force -ErrorAction SilentlyContinue
     }

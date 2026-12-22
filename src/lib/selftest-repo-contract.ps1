@@ -10,7 +10,14 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   $self = [string]$Ctx['self']
   $src = [string]$Ctx['src']
 #   inventory and the offline-check total this version declares. These are the checks that only
-#   mean something inside a checkout, and they are the reason $script:ToolRootPath exists.
+#   use the checkout root even when the public source entry runs under src/.
+  $repoRoot = $script:ToolRootPath
+  if ($script:StSourceMode -ceq 'aggregate' -and (Split-Path -Leaf $repoRoot) -ieq 'src') {
+    $repoParent = Split-Path -Parent $repoRoot
+    if (Test-Path -LiteralPath (Join-Path $repoParent 'README.zh-CN.md') -PathType Leaf) {
+      $repoRoot = $repoParent
+    }
+  }
   # ---------- lint: version number sync across the 4 locations ----------
   # Spec section 6 wants a machine guard on the version sync list. ASCII-only
   # implementation: the two CJK-named docs are located by "the .md files that
@@ -28,10 +35,10 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # instead of FAIL. Inside a checkout (even with files deleted) they run as before.
   $isRepoRoot = $false
   try {
-    $tl = @(& git -C $script:ToolRootPath rev-parse --show-toplevel 2>$null)
+    $tl = @(& git -C $repoRoot rev-parse --show-toplevel 2>$null)
     if (@($tl).Count -ge 1) {
       $tlNorm = ("$($tl[0])" -replace '\\', '/').TrimEnd('/').ToLowerInvariant()
-      $prNorm = ("$script:ToolRootPath" -replace '\\', '/').TrimEnd('/').ToLowerInvariant()
+      $prNorm = ("$repoRoot" -replace '\\', '/').TrimEnd('/').ToLowerInvariant()
       if ($tlNorm -eq $prNorm) { $isRepoRoot = $true }
     }
   } catch { $isRepoRoot = $false }
@@ -56,7 +63,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     (@($adAll.Kept).Count -eq 1) -and (@($adAll.Dropped).Count -eq 0))
   $skipNoRepo = 'not a repository checkout - repository-level check does not apply (installed copy)'
   if ($isRepoRoot) {
-  $readmePath = Join-Path $script:ToolRootPath 'README.md'
+  $readmePath = Join-Path $repoRoot 'README.md'
   $vReadme = 'missing'
   if (Test-Path $readmePath) {
     $rl1 = Get-Content -LiteralPath $readmePath -TotalCount 1
@@ -69,11 +76,11 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # the version check. -Encoding UTF8 is mandatory: read as ANSI/GBK, a
   # fullwidth bracket's UTF-8 bytes swallow the following ASCII 'd' and the
   # marker regex silently misses.
-  $mdDisk = @(Get-ChildItem -LiteralPath $script:ToolRootPath -Filter '*.md' | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'README.md' })
+  $mdDisk = @(Get-ChildItem -LiteralPath $repoRoot -Filter '*.md' | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'README.md' })
   # -z, because this repo's tracked names are CJK and the quoted form is not comparable.
   $trackedMd = @(); $haveTracked = $false
   try {
-    $lsRaw = & git -C $script:ToolRootPath ls-files -z '*.md' 2>$null
+    $lsRaw = & git -C $repoRoot ls-files -z '*.md' 2>$null
     if ($LASTEXITCODE -eq 0) {
       $haveTracked = $true
       $trackedMd = @(($lsRaw -join ([string][char]0)) -split [char]0 | ForEach-Object { "$_".Trim() } | Where-Object { "$_" -ne '' })
@@ -83,7 +90,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   if (@($authSet.Dropped).Count -gt 0) {
     Write-Output ('      authority docs: ignored untracked (not part of the authority surface): ' + (@($authSet.Dropped) -join ' '))
   }
-  $mds = @(Get-ChildItem -LiteralPath $script:ToolRootPath -Filter '*.md' | Where-Object {
+  $mds = @(Get-ChildItem -LiteralPath $repoRoot -Filter '*.md' | Where-Object {
     (@($authSet.Kept) -contains $_.Name) -and ((Get-Content -LiteralPath $_.FullName -TotalCount 1 -Encoding UTF8) -match 'desktop\.ps1')
   })
   # v4.5.5 (OSS-03): the public open-source layout deliberately ships neither authority doc.
@@ -94,10 +101,10 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   $ilogName = "$([char]0x8FED)$([char]0x4EE3)$([char]0x65E5)$([char]0x5FD7).md"
   $pubReadmeH1 = ''
   if (Test-Path -LiteralPath $readmePath) { $pubReadmeH1 = [string](Get-Content -LiteralPath $readmePath -TotalCount 1) }
-  $isPublicLayout = ((Test-Path -LiteralPath (Join-Path $script:ToolRootPath 'src/desktop.ps1')) -and
+  $isPublicLayout = ((Test-Path -LiteralPath (Join-Path $repoRoot 'src/desktop.ps1')) -and
     ($pubReadmeH1 -match 'Open Source Edition') -and
-    (-not (Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ovName))) -and
-    (-not (Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ilogName))))
+    (-not (Test-Path -LiteralPath (Join-Path $repoRoot $ovName))) -and
+    (-not (Test-Path -LiteralPath (Join-Path $repoRoot $ilogName))))
   $skipPublicAuth = 'public open-source layout: the internal authority docs (overview + iteration log) are deliberately not shipped - their version pins are carried by the README H1s and the CHANGELOG top entry in this layout'
   if ($isPublicLayout) {
     ST-Skip 'version: exactly two content-marked authority docs (first line mentions desktop.ps1)' $skipPublicAuth
@@ -111,7 +118,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     ST-Skip 'version: named authority docs exist (overview + iteration log)' $skipPublicAuth
   } else {
     ST-Check 'version: named authority docs exist (overview + iteration log)' (
-      (Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ovName)) -and (Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ilogName)))
+      (Test-Path -LiteralPath (Join-Path $repoRoot $ovName)) -and (Test-Path -LiteralPath (Join-Path $repoRoot $ilogName)))
   }
   $mdOk = ($mds.Count -eq 2)
   foreach ($m in $mds) {
@@ -250,7 +257,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     # (there is no overview doc), and the assertion stays real: each edition must carry the
     # number and both must equal git ls-files ($tfDoc=-2 marks a disagreement between editions).
     foreach ($rn in @('README.md', 'README.zh-CN.md')) {
-      foreach ($l in @(Get-Content -LiteralPath (Join-Path $script:ToolRootPath $rn) -Encoding UTF8)) {
+      foreach ($l in @(Get-Content -LiteralPath (Join-Path $repoRoot $rn) -Encoding UTF8)) {
         if ("$l" -match 'tracked=(\d+)') {
           $rn2 = [int]$Matches[1]
           if ($tfDoc -eq -1) { $tfDoc = $rn2 } elseif ($tfDoc -ne $rn2) { $tfDoc = -2 }
@@ -267,7 +274,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     }
   }
   $tfReal = 0
-  try { $tfReal = @((& git -C $script:ToolRootPath ls-files 2>$null) | Where-Object { "$_" -ne '' }).Count } catch { $tfReal = 0 }
+  try { $tfReal = @((& git -C $repoRoot ls-files 2>$null) | Where-Object { "$_" -ne '' }).Count } catch { $tfReal = 0 }
   ST-Check 'lint: the overview states the tracked-file count and it equals git ls-files (no stale inventory)' (
     ($tfDoc -gt 0) -and ($tfReal -gt 0) -and ($tfDoc -eq $tfReal))
   Write-Output ("      tracked files: doc=$tfDoc git=$tfReal")
@@ -279,17 +286,17 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # as "nothing wrong". The two views must now agree, and every missing name is printed.
   $tfOnDisk = @()
   try {
-    $tfRaw = & git -C $script:ToolRootPath ls-files -z 2>$null
+    $tfRaw = & git -C $repoRoot ls-files -z 2>$null
     if ($LASTEXITCODE -eq 0) {
       $tfOnDisk = @((($tfRaw -join ([string][char]0)) -split [char]0 | ForEach-Object { "$_".Trim() } | Where-Object { "$_" -ne '' }))
     }
   } catch { $tfOnDisk = @() }
-  $tfMissing = @($tfOnDisk | Where-Object { -not (Test-Path -LiteralPath (Join-Path $script:ToolRootPath "$_")) })
+  $tfMissing = @($tfOnDisk | Where-Object { -not (Test-Path -LiteralPath (Join-Path $repoRoot "$_")) })
   # The predicate gets a planted absent name, because a check that passes by measuring an
   # empty set is exactly the failure mode being fixed here.
   $tfPlantCaught = 0
   foreach ($tfName in @('DTX-no-such-tracked-file-ZQX.md')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $script:ToolRootPath "$tfName"))) { $tfPlantCaught++ }
+    if (-not (Test-Path -LiteralPath (Join-Path $repoRoot "$tfName"))) { $tfPlantCaught++ }
   }
   ST-Check 'lint: every name tracked in the index exists on disk (an unstaged deletion cannot read as "nothing wrong")' (
     (@($tfOnDisk).Count -gt 0) -and (@($tfMissing).Count -eq 0))
@@ -312,7 +319,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # pass by reading an empty set (pit: a zero-hit assertion needs a planted sample that hits 1).
   $ocTotalSeen = -1
   $ocOvName = "$([char]0x9879)$([char]0x76EE)$([char]0x603B)$([char]0x89C8).md"
-  $ocOvPath = Join-Path $script:ToolRootPath $ocOvName
+  $ocOvPath = Join-Path $repoRoot $ocOvName
   $ocPat = '^> .*' + [string]::Join('', @([char]0x79BB, [char]0x7EBF, [char]0x5224, [char]0x636E)) + ' \*\*([0-9]+) ' + [string]([char]0x6761)
   $ocHave = Test-Path -LiteralPath $ocOvPath
   if ($ocHave) {
@@ -346,7 +353,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     }
     return -1
   }
-  $ocCtPath = Join-Path $script:ToolRootPath 'CHECK-TOTAL.txt'
+  $ocCtPath = Join-Path $repoRoot 'CHECK-TOTAL.txt'
   $ocCtTotal = & $ocParse $ocCtPath
   ST-Check 'lint (F-01b): CHECK-TOTAL.txt exists and its offline= equals DeclaredCheckTotal (missing, malformed or mismatched is RED - no SKIP fallback)' (
     ($ocCtTotal -gt 0) -and ($ocCtTotal -eq [int]$script:DeclaredCheckTotal))
@@ -362,7 +369,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     ST-Check 'unit (F-01b): the count-file parser returns the declaration and -1 for malformed and missing (a zero-hit scan cannot pass)' (
       ($ocP1 -eq 42) -and ($ocP2 -eq -1) -and ($ocP3 -eq -1))
   } finally {
-    foreach ($ocP in @($ocTmp + '-ok.txt', $ocTmp + '-bad.txt')) { try { if (Test-Path -LiteralPath $ocP) { Remove-Item -LiteralPath $ocP -Force } } catch { } }
+    foreach ($ocP in @($ocTmp + '-ok.txt', $ocTmp + '-bad.txt')) { try { if (Test-Path -LiteralPath $ocP) { Remove-Item -LiteralPath $ocP -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> } }
   }
   # The published docs carry the same number in prose (README badge + "current N checks"). Where
   # those files exist, every such declaration must equal the same source. Internal trees do not
@@ -384,14 +391,14 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   }
   $ocPubName = 'README.zh-CN.md'
   $ocPubDocs = @('README.md', $ocPubName, 'CHANGELOG.md')
-  $ocPubHere = Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ocPubName)
+  $ocPubHere = Test-Path -LiteralPath (Join-Path $repoRoot $ocPubName)
   if ($ocPubHere) {
     $ocDocHits = 0
     $ocDocBad = New-Object System.Collections.ArrayList
     $ocCurrent = ([string][char]0x5F53) + ([string][char]0x524D)
     $ocTiao = [string][char]0x6761
     foreach ($ocDoc in $ocPubDocs) {
-      $ocDocPath = Join-Path $script:ToolRootPath $ocDoc
+      $ocDocPath = Join-Path $repoRoot $ocDoc
       if (-not (Test-Path -LiteralPath $ocDocPath)) { continue }
       $ocLines = @(Get-Content -LiteralPath $ocDocPath -Encoding UTF8)
       if ($ocDoc -eq 'CHANGELOG.md') { $ocLines = & $ocTopNewest $ocLines }
@@ -430,7 +437,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # dir first, then lib/ beside it); these candidates answer "where does the SHIPPED data live in
   # THIS checkout", which is a repo-layout question, not a runtime one.
   $uqPath = ''
-  foreach ($uqCand in @((Join-Path $script:ToolRootPath 'lib/quirks.json'), (Join-Path $script:ToolRootPath 'src/lib/quirks.json'))) {
+  foreach ($uqCand in @((Join-Path $repoRoot 'lib/quirks.json'), (Join-Path $repoRoot 'src/lib/quirks.json'))) {
     if (Test-Path -LiteralPath $uqCand -PathType Leaf) { $uqPath = $uqCand; break }
   }
   $uqText = ''

@@ -8,7 +8,7 @@ the tool's own regression gate is the arbiter for all of them.
 ## Before you open a PR
 
 1. **Change `src/`, then rebuild the artifact — in the same commit.** The root `desktop.ps1` is a
-   deterministic stitch product of `src/` (the `desktop.ps1` entry plus 22 `lib/*.ps1` modules);
+   deterministic stitch product of `src/` (the `desktop.ps1` entry plus 24 `lib/*.ps1` modules);
    it is never edited by hand. Change the source, then regenerate it:
 
    ```powershell

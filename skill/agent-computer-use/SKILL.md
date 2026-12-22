@@ -5,7 +5,7 @@ description: Operates a real Windows desktop for an agent — screenshots, windo
 
 # Agent Computer Use
 
-Tool version: v4.11.0.
+Tool version: v4.14.1.
 
 首次使用先阅读[电脑操控快速上手](快速上手指南.md)。这份文档随技能包一起交付（仓库根目录与本目录各一份，两份逐字节相同由离线判据钉死，改一处必改两处），它把截图、定位、动作和回读串成一条标准流程，并说明中文输入法下 `type`、`uia-settext`、`paste` 的选择。
 
@@ -24,6 +24,8 @@ Use it when a task requires acting on **a real desktop** — a real application 
 Do **not** use it for pure file operations, HTTP fetching, or anything that does not require a visible desktop — for those, plain shell/file tools are cheaper and safer.
 
 ## How It Works And How To Call It
+
+If the client exposes the `agent_desktop` MCP server, start with `list_windows` and `observe`. Request `include_controls=true` to discover accessible names and AutomationIds. Use the latest observation ID with `find_control` to inspect exact-name matches or `click_control` to act on one unique target. UIA is preferred, with whole-line OCR fallback. Use image coordinates when no control name is usable. Clicks verify the target area by default. Use `guard_scope="window"` when the action depends on context elsewhere in the window. Use the fresh image to verify input and observe again before retrying an uncertain action.
 
 When you read this `SKILL.md`, you also receive its absolute path. The tool lives at:
 
@@ -173,6 +175,10 @@ Every `capabilities` name has its own anchor below. The quoted line is the usage
 ### assert-changed
 `assert-changed <sel|x y w h> <sec> [--interval ms]`
 Example: desktop.ps1 assert-changed "Untitled - Notepad" 1
+
+### agent-mcp
+`agent-mcp` starts the local MCP server on inherited stdio. Run it as an MCP server command.
+Example: desktop.ps1 agent-mcp
 
 ### assert-color
 `assert-color <x> <y> <#RRGGBB> [tol]`

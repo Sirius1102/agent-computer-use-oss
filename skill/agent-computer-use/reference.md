@@ -2,7 +2,7 @@
 
 One level below `SKILL.md`. Everything here is optional depth: the quick reference in `SKILL.md` is enough to start; come here for flags, exit codes and recipes.
 
-Current tool version: v4.11.0.
+Current tool version: v4.14.1.
 
 ## Invocation
 
@@ -10,7 +10,10 @@ Current tool version: v4.11.0.
 powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>/scripts/desktop.ps1" <command> [arguments...]
 ```
 
-- Stateless: one fresh process per invocation, no daemon, no config file. The working directory does not matter; screenshot defaults go to `<repo>/shots/` unless you pass an output path.
+- CLI commands use a fresh process. The working directory does not matter when the script path is absolute; screenshot defaults go to `<repo>/shots/` unless you pass an output path.
+- `agent-mcp` uses a single process per MCP stdio session and sends screenshot images inline. Set it as the command argument after the script path for a local MCP client.
+- MCP discovery uses `observe` with `include_controls=true` to return visible control names and IDs. `find_control` returns exact accessible names or whole OCR lines from the observed window. `click_control` requires a unique visible match and refreshes the observation after input. Both accept `source` as `auto`, `uia` or `ocr`. UIA matches may be filtered by `control_type` or `automation_id`.
+- `click` and `click_control` verify target pixels, window identity and landing. Select `guard_scope="window"` to compare the whole original frame. `type_text` and `press_key` retain whole-window verification.
 - Every command prints an echo that states what it measured (rect, mapping, source road, counts). Read the echo — most "why did nothing happen" cases are answered there.
 - Exit code: `0` = ok, `1` = error / refusal / failed verdict.
 

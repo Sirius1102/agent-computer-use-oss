@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## v4.14.1 - 2026-12-23
+
+- Add the `agent_desktop` local stdio MCP configuration. Discover windows and visible UIA controls, click a unique control by name or use a screenshot coordinate, and receive the resulting image.
+- Verify the control or point region before a click. Whole-window verification is available when wider visual context matters. An exact-name lookup can fall back to a complete OCR line.
+- Preserve ISO date-shaped strings in MCP JSON on PowerShell versions with `ConvertFrom-Json -DateKind`. Windows PowerShell 5.1 already preserves those strings.
+- Add a `desktop.bat` launcher and check LF-only PowerShell sources in the aggregate test suite. Offline selftest declares 1393 checks.
+- Resolve the repository root when running selftest from `src/desktop.ps1` so the declared count, version carriers, and tracked inventory are checked from the source entry.
+- Install `CHECK-TOTAL.txt` next to the stitched skill entry so the default installation smoke test can verify its check count.
+
 ## v4.11.0 - 2026-11-08
 
 - **`warmup` step and `script --warmup` (batch pre-flight).** `{"warmup": ""}` is a new script

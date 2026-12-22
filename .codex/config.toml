@@ -1,0 +1,5 @@
+[mcp_servers.agent_desktop]
+command = "powershell.exe"
+args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "desktop.ps1", "agent-mcp"]
+startup_timeout_sec = 30
+tool_timeout_sec = 20

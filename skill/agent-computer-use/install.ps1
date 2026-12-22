@@ -26,6 +26,11 @@
 #                                                        without this carrier is refused before the
 #                                                        first write)
 #   <Target>\agent-computer-use\scripts\desktop.ps1     (stitched from <RepoRoot>\desktop.ps1 + lib\*.ps1)
+#   <Target>\agent-computer-use\scripts\CHECK-TOTAL.txt  (offline selftest count declaration)
+#   <Target>\agent-computer-use\scripts\desktop.bat     (v4.12.0: cmd entry, forwards to the sibling
+#                                                        desktop.ps1 via %~dp0 and passes the exit code
+#                                                        through; installed only when the repository
+#                                                        root carries it)
 # When <Target>\skills.config.json exists it is updated with
 #   "agent-computer-use": { "order": 205, "enabled": true }
 # inside "defaults" (other entries are preserved; note: the file is rewritten via a
@@ -68,7 +73,7 @@ param(
 # choice, not an oversight, and selftest pins both lines so neither can drift away.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Continue'
-try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { <# cosmetic: encoding is best-effort at host startup #> }
 
 function Say([string]$m) { Write-Host $m }
 
@@ -258,6 +263,18 @@ if (-not [string]::IsNullOrWhiteSpace($StitchTo)) {
 }
 
 # ---------- resolve the skill root ----------
+$sourceFull = Get-FullPath $RepoRoot
+$srcCheckTotal = Join-Path $sourceFull 'CHECK-TOTAL.txt'
+if (-not (Test-Path -LiteralPath $srcCheckTotal -PathType Leaf) -and (Split-Path -Leaf $sourceFull) -ieq 'src') {
+  $sourceParent = Split-Path -Parent $sourceFull
+  if (Test-Path -LiteralPath (Join-Path $sourceParent 'README.zh-CN.md') -PathType Leaf) {
+    $srcCheckTotal = Join-Path $sourceParent 'CHECK-TOTAL.txt'
+  }
+}
+if (-not (Test-Path -LiteralPath $srcCheckTotal -PathType Leaf)) {
+  Say ('ERROR: offline selftest count file not found: ' + $srcCheckTotal)
+  exit 3
+}
 $root = ''
 $resolvedBy = ''
 if (-not [string]::IsNullOrWhiteSpace($TargetDir)) {
@@ -315,6 +332,23 @@ try {
 } catch { Say ('ERROR: ' + $_.Exception.Message); Say 'Nothing was installed for desktop.ps1 - the entry was left alone.'; exit 4 }
 [System.IO.File]::WriteAllText((Join-Path $scriptsDir 'desktop.ps1'), (([string][char]0xFEFF) + $stitched), (New-Object System.Text.UTF8Encoding($false)))
 Say ('stitched : desktop.ps1 from the split tree (' + (@($stitched -split "`n").Count) + ' lines)')
+Copy-Item -LiteralPath $srcCheckTotal -Destination (Join-Path $scriptsDir 'CHECK-TOTAL.txt') -Force -ErrorAction Stop
+Say 'installed : CHECK-TOTAL.txt (offline selftest count declaration)'
+# v4.12.0: the cmd entry ships beside the stitched artifact, so an installed skill has the same
+#    invocation surface as the repository. The file is a one-line forwarder keyed on
+#    %~dp0desktop.ps1 - the sibling it lands next to here - so it needs no rewriting on install.
+#    A tree without it (the public release uses src/ as RepoRoot; try the project root too) installs
+#    without it and says so out loud, never a silent omission.
+$srcBat = Join-Path $RepoRoot 'desktop.bat'
+if (-not (Test-Path -LiteralPath $srcBat -PathType Leaf) -and ($RepoRoot -ne $projectRoot)) {
+  $srcBat = Join-Path $projectRoot 'desktop.bat'
+}
+if (Test-Path -LiteralPath $srcBat -PathType Leaf) {
+  Copy-Item -LiteralPath $srcBat -Destination (Join-Path $scriptsDir 'desktop.bat') -Force
+  Say ('installed : desktop.bat (cmd entry beside the stitched desktop.ps1)')
+} else {
+  Say ('note      : desktop.bat not found - installing without the cmd entry')
+}
 # v4.10.0 (UU-absorb): the quirks policy ships as DATA next to the stitched entry (the loader's
 #    first candidate path). An OPTIONAL file by design: a missing copy means built-in defaults,
 #    never an error - refusing the install over an empty rules array would invert its whole design.

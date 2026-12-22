@@ -1,7 +1,7 @@
-﻿# desktop.ps1 - Windows desktop automation helper. One fresh process per invocation,
-# no resident process: each invocation writes a local active/history record, recovered after a crash;
-# there is no daemon to attack or orphan. Long chains batch in-process via `script`.
-# version: 4.11.0  (version sync list lives in the project overview doc)
+﻿# desktop.ps1 - Windows desktop automation helper. CLI invocations use a fresh process.
+# Long chains batch via script; agent-mcp lives only for the client's stdio session.
+# Direct input keeps its local action audit and process-exit guards.
+# version: 4.14.1  (version sync list lives in the project overview doc)
 #
 # Source layout since the A-beta split (v4.4.0, cards A-01..A-25): this entry PLUS the files under
 # lib/, dot-imported in $script:StSourceFiles order. The DELIVERED tool is still one file -
@@ -28,7 +28,7 @@ param(
   [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
 
-$script:ToolVersion = '4.11.0'
+$script:ToolVersion = '4.14.1'
 
 $ErrorActionPreference = 'Stop'
 # X-02 (2026-10-06, landed after 6 batches of measurement): StrictMode is ON for this entire file.
@@ -574,7 +574,10 @@ Set-StrictMode -Version Latest
 # 107 -> 114, and the quirks policy contract block (shipped-inert contract, validator accept, ten-case
 # rejection ladder, matcher semantics, window-lookup defaults) takes RepoContract 30 -> 35, both
 # measured by re-running the A-14b AST counter over the two family bodies; 1368 -> 1380.
-$script:DeclaredCheckTotal = 1384
+# v4.13.0: two MCP request refusal checks cover missing frames and undeclared arguments.
+# v4.14.0: scoped MCP preflight, control ambiguity and lookup result checks.
+# v4.14.1: one MCP JSON string round-trip check.
+$script:DeclaredCheckTotal = 1393
 # ---------- v4.4.0 (A-03): the source set - ONE list, four consumers ----------
 # Three pure leaves first, because the configuration block below runs at LOAD time and a
 # function defined further down the file does not exist yet when it runs. Each leaf takes
@@ -631,7 +634,7 @@ function Get-LoadTimeInitsMissing([string[]]$Lines, [string[]]$Expected) {
 # !! Same-commit rule: a new lib file needs +1 here AND +1 dot-import line at the entry AND
 #    +1 in the overview's tracked list. Each missing half fails differently - a file absent
 #    from this list is never read by the gates, a list entry without its file throws above.
-$script:StSourceFiles = @('desktop.ps1', 'lib/handlers-read.ps1', 'lib/quirks.ps1', 'lib/handlers-act.ps1', 'lib/handlers-ui.ps1', 'lib/handlers-batch.ps1', 'lib/caller-runtime.ps1', 'lib/selftest.ps1', 'lib/selftest-split-machine.ps1', 'lib/selftest-repo-contract.ps1', 'lib/selftest-clipboard-input.ps1', 'lib/selftest-challenge-workflow.ps1', 'lib/selftest-capture-ocr.ps1', 'lib/selftest-flags-grammar.ps1', 'lib/selftest-window-targeting.ps1', 'lib/selftest-chrome-cdp.ps1', 'lib/selftest-docs-contract.ps1', 'lib/selftest-popup-occlusion.ps1', 'lib/selftest-audit-output.ps1', 'lib/selftest-expect-family.ps1', 'lib/selftest-drag-press.ps1', 'lib/selftest-live-suite.ps1', 'lib/selftest-gate-meta.ps1', 'lib/help.ps1')
+$script:StSourceFiles = @('desktop.ps1', 'lib/handlers-read.ps1', 'lib/quirks.ps1', 'lib/handlers-act.ps1', 'lib/handlers-ui.ps1', 'lib/handlers-batch.ps1', 'lib/caller-runtime.ps1', 'lib/agent-mcp.ps1', 'lib/selftest.ps1', 'lib/selftest-split-machine.ps1', 'lib/selftest-repo-contract.ps1', 'lib/selftest-clipboard-input.ps1', 'lib/selftest-challenge-workflow.ps1', 'lib/selftest-capture-ocr.ps1', 'lib/selftest-flags-grammar.ps1', 'lib/selftest-window-targeting.ps1', 'lib/selftest-chrome-cdp.ps1', 'lib/selftest-docs-contract.ps1', 'lib/selftest-popup-occlusion.ps1', 'lib/selftest-audit-output.ps1', 'lib/selftest-expect-family.ps1', 'lib/selftest-drag-press.ps1', 'lib/selftest-live-suite.ps1', 'lib/selftest-gate-meta.ps1', 'lib/help.ps1')
 $script:StFileMap = @{}
 foreach ($sfName in @($script:StSourceFiles)) { $script:StFileMap[$sfName] = (Join-Path $PSScriptRoot "$sfName") }
 # ---------- v4.4.0 (A-11a): the path anchors ----------
@@ -816,7 +819,7 @@ function Get-PathReadCountInFunction($Parsed, [string]$FunctionName) {
 # moves its owner - a stale row reads as compliance for a function that no longer exists.
 $script:StPathReadOwners = @(
   '<script>::$PSCommandPath=1',
-  '<script>::$PSScriptRoot=27',
+  '<script>::$PSScriptRoot=28',
   'fn:Get-WorkspaceSummary::$PSCommandPath=1',
   'fn:Get-WorkspaceSummary::$PSScriptRoot=1',
   'fn:Invoke-ReplayLog::$PSCommandPath=1',
@@ -1348,7 +1351,7 @@ $script:StLoadTimeInits = @(
   "`$script:ActivationLine = ''",
   "`$script:ActivationNotice = ''",
   "`$script:ResolveNote = ''",
-  "`$script:StHandlerInlineCases = @('selftest', 'script', 'replay')",
+  "`$script:StHandlerInlineCases = @('selftest', 'script', 'replay', 'agent-mcp')",
   "`$script:StHandlerFlagCases = @('chrome-click', 'uia-click', 'uia-focus', 'uia-settext')",
   "`$script:StHandlerUnwrapped = 0",
   "`$script:OcrCapNoteShown = `$false"
@@ -2460,7 +2463,11 @@ $script:StFamilyCounts = @{
   # 2026-11-07 (M4 sync): the M2 source-mode branch adds four lines to the split-machine
   # body (+4 -> 1425, banners unchanged at 23), so a single-file artifact skips instead of
   # reading a lib/ table that does not exist there.
-  'split-machine' = 'banners=23,lines=1425'
+  # 2026-11-11 (v4.12.1 audit): the LF-only lint (E-01) adds 29 lines to this family body and
+  # no banner (its note is deliberately plain - a dashes banner would land in the unclaimed
+  # partition). 1425 -> 1454, measured by the A-14a span rule over lib/selftest-split-machine.ps1;
+  # banners unchanged at 23, so the body pin stays 178.
+  'split-machine' = 'banners=23,lines=1454'
   # 2026-11-07 (public gate): F-01c's name goes back to a static literal (the PS5.1-safe binding
   # keeps the index extractor able to read it), and the bad list moved to its own detail line:
   # repo-contract body 386 -> 387, banners unchanged at 5.
@@ -2620,7 +2627,7 @@ $script:StFamilyExports = @{
 #    (measured by ancestor chain in a15-probe7.ps1 - it is 4, not the 7 the first count claimed, and
 #    the difference is three returns that live inside a value scriptblock); the unwrapped count is
 #    lowered by every card that wraps cases, and a case that is neither shape is named, not counted.
-$script:StHandlerInlineCases = @('selftest', 'script', 'replay')
+$script:StHandlerInlineCases = @('selftest', 'script', 'replay', 'agent-mcp')
 $script:StHandlerFlagCases = @('chrome-click', 'uia-click', 'uia-focus', 'uia-settext')
 $script:StHandlerUnwrapped = 0
 # v4.4.0 A-16: the four handler groups, sized exactly as the design states (26/21/21/8 = all 76 lifted
@@ -2708,7 +2715,7 @@ $script:StFamilyCheckCounts = @(
   'Invoke-SelftestFamily-WindowTargeting=327',
   # M4 (v4.9.1): the coverage lint and its teeth block add four emitters (two ST-Check, two conditional
   # ST-Skip), 62 -> 66, measured by the A-14b AST counter over lib/selftest-docs-contract.ps1.
-  'Invoke-SelftestFamily-DocsContract=66',
+  'Invoke-SelftestFamily-DocsContract=75',
   'Invoke-SelftestFamily-ChromeCdp=55',
   'Invoke-SelftestFamily-ChallengeWorkflow=18',
   # INC-01 (2026-10-30): the clipboard-input family grew the companion-resolver block - eight emitters
@@ -2720,7 +2727,9 @@ $script:StFamilyCheckCounts = @(
   # 2026-11-07: the M2 mode branch adds one conditional ST-Skip emitter (aggregate still emits
   # the ST-Check), 67 -> 68, measured by re-running the A-14b counter over
   # lib/selftest-split-machine.ps1.
-  'Invoke-SelftestFamily-SplitMachine=68',
+  # E-01 (2026-11-11 audit): the LF-only lint adds one ST-Check plus its single-file-mode
+  # ST-Skip, 68 -> 70, measured by the A-14b AST counter over lib/selftest-split-machine.ps1.
+  'Invoke-SelftestFamily-SplitMachine=70',
   'Invoke-SelftestFamily-PopupOcclusion=48',
   'Invoke-SelftestFamily-AuditOutput=118',
   'Invoke-SelftestFamily-ExpectFamily=101',
@@ -2992,8 +3001,8 @@ $script:StCmdVarUses = @(
   # v4.10.0 (UU-absorb): +1 - the catch hands the dispatcher command to the failure-receipt
   # writer once (the writer owns the known-command rule itself, so the top level reads the
   # name exactly once, not twice); measured by the A-09 owner scan.
-  '<script>=19',
-  'fn:Invoke-DesktopCommand=5',
+  '<script>=21',
+  'fn:Invoke-DesktopCommand=6',
   'fn:Get-HandlerName=1',
   'fn:Get-CommandCodeRanges=3',
   'fn:Get-CommandCodeText=1',
@@ -3044,7 +3053,7 @@ $script:StCmdVarUses = @(
 # Emit stdout as UTF-8 (no BOM) so CJK window titles survive being piped to
 # other processes when invoked via powershell -File. Wrapped in try/catch
 # because hosts without a real console reject the setter.
-try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { <# cosmetic: encoding is best-effort at host startup #> }
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
@@ -3448,11 +3457,11 @@ function Get-DpiFallbackWarning([string]$mode) {
 $script:DpiMode = 'unaware'
 try {
   if (([string]$env:DTX_DPI_FORCE) -notmatch '(^|,)(per-monitor-v2|all)(,|$)') { if ([DT]::SetProcessDpiAwarenessContext([IntPtr](-4))) { $script:DpiMode = 'per-monitor-v2' } }
-} catch { }
+} catch { <# optional probe: failure falls through to the next tier #> }
 if ($script:DpiMode -eq 'unaware') {
   try {
     if (([string]$env:DTX_DPI_FORCE) -notmatch '(^|,)all(,|$)') { if ([DT]::SetProcessDPIAware()) { $script:DpiMode = 'system' } }
-  } catch { }
+  } catch { <# optional probe: failure falls through to the next tier #> }
 }
 if ($script:DpiMode -ne 'per-monitor-v2') { [Console]::Error.WriteLine((Get-DpiFallbackWarning $script:DpiMode)) }
 
@@ -3722,7 +3731,7 @@ function Get-QuarantineManifestEntry([string]$origPath, [string]$movedPath, [str
   $desc = 'binary'
   if ($kind -eq '.map.txt' -or $origPath -like '*.map.txt') {
     $first = ''
-    try { $first = (@(Get-Content -LiteralPath $origPath -TotalCount 1 -Encoding UTF8) -join '') } catch { }
+    try { $first = (@(Get-Content -LiteralPath $origPath -TotalCount 1 -Encoding UTF8) -join '') } catch { <# optional probe: failure falls through to the next tier #> }
     $desc = "map sidecar (first line: $first)"
     $kind = '.map.txt'
   } elseif ($kind -eq '.png') { $desc = 'screenshot' }
@@ -3910,7 +3919,7 @@ function Write-ActionResultLine([string]$CmdName, [string]$Result, [string]$Note
     if ($arNote.Length -gt 300) { $arNote = $arNote.Substring(0, 300) }
     $line = "$ts UTC | $CmdName | result=error | note=$(Quote-LogArg $arNote) | origin=$arOrigin"
     [System.IO.File]::AppendAllText($ActionLog, "$line`r`n", (New-Object System.Text.UTF8Encoding($false)))
-  } catch { }
+  } catch { <# optional probe: failure falls through to the next tier #> }
 }
 
 # v4.10.0 (UU-absorb v1): the reader for those failure receipts - the newest result=error
@@ -4306,7 +4315,7 @@ function Get-WinList {
         [void][DT]::GetWindowThreadProcessId($h, [ref]$procId)
         if (-not $script:ProcNameCache.ContainsKey($procId)) {
           $pn = ''
-          try { $pn = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { }
+          try { $pn = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { <# optional probe: failure falls through to the next tier #> }
           $script:ProcNameCache[$procId] = $pn
         }
         # WS_POPUP (0x80000000): context menus and similar transient windows are
@@ -4803,7 +4812,7 @@ function Get-FrameInkQuality($bmp, [hashtable]$q, [int]$maxMs) {
   }
   [void][INK]::Run($b32.Bytes, $b32.Stride, $b32.W, $b32.H, $x0, $y0, $rw, $rh, $stride, $false, $rr, $rg, $rb, $tol, $maxMs, [ref]$sampled, [ref]$inkC, [ref]$over, [ref]$mr, [ref]$mg, [ref]$mb, [ref]$mc)
   $sw.Stop()
-  if ($owned) { try { $bmp32.Dispose() } catch { } }
+  if ($owned) { try { $bmp32.Dispose() } catch { <# best-effort: the resource is already released #> } }
   $inkPct = 0.0
   if ($sampled -gt 0) { $inkPct = [math]::Round((100.0 * $inkC / $sampled), 2) }
   $minInk = [double](Get-OptValue $q 'MinInk')
@@ -4855,7 +4864,7 @@ function Invoke-BoundedCapture([scriptblock]$captureStep, [hashtable]$q, [script
     if ($budget -gt 0 -and $swAll.ElapsedMilliseconds -ge $budget) {
       throw "capture quality: refused on the time budget (--retry-budget $budget ms, spent $([int]$swAll.ElapsedMilliseconds) ms) at attempt $attempt - the frame never reached --min-ink $([double](Get-OptValue $q 'MinInk')) (last ink=$($quality.InkPct)%); no PNG or map was written"
     }
-    try { $frame.Dispose() } catch { }
+    try { $frame.Dispose() } catch { <# best-effort: the resource is already released #> }
     $frame = $null
   }
   $swAll.Stop()
@@ -5446,7 +5455,7 @@ function Publish-CapturePair([string]$ImagePath, [byte[]]$PngBytes, [scriptblock
     if ($rollbackError) { throw "capture pair NOT published: image=$ImagePath map=$mapPath; map rollback also failed ($rollbackError), so inspect the pair before use; original failure: $publishError" }
     throw "capture pair NOT published: $ImagePath; the previous map/image pair was preserved (or no new pair remains): $publishError"
   } finally {
-    if ([System.IO.File]::Exists($tmpImage)) { try { [System.IO.File]::Delete($tmpImage) } catch { } }
+    if ([System.IO.File]::Exists($tmpImage)) { try { [System.IO.File]::Delete($tmpImage) } catch { <# best-effort: the path is already gone or momentarily locked #> } }
   }
 }
 
@@ -5551,7 +5560,7 @@ function Write-MapSidecar([string]$imagePath, [int]$ox, [int]$oy, [double]$scale
     if ([System.IO.File]::Exists($mapPath)) { [System.IO.File]::Replace($tmpPath, $mapPath, [NullString]::Value) }
     else { [System.IO.File]::Move($tmpPath, $mapPath) }
   } catch {
-    if ([System.IO.File]::Exists($tmpPath)) { try { [System.IO.File]::Delete($tmpPath) } catch { } }
+    if ([System.IO.File]::Exists($tmpPath)) { try { [System.IO.File]::Delete($tmpPath) } catch { <# best-effort: the path is already gone or momentarily locked #> } }
     throw "map sidecar NOT written: $mapPath - $($_.Exception.Message) - the capture is refused BEFORE the image is replaced; the sidecar is published as a whole file, so a failed write leaves any map already at that path byte-identical - fix the write permission (or capture under a new name) and re-capture"
   }
 }
@@ -5955,12 +5964,12 @@ function Convert-TileSetToBitmap($stitch) {
       } finally { $ms.Dispose() }
     }
   } catch {
-    if ($null -ne $dstData) { try { $dst.UnlockBits($dstData) } catch { } }
+    if ($null -ne $dstData) { try { $dst.UnlockBits($dstData) } catch { <# best-effort: the resource is already released #> } }
     $dstData = $null
     $dst.Dispose()
     throw
   } finally {
-    if ($null -ne $dstData) { try { $dst.UnlockBits($dstData) } catch { } }
+    if ($null -ne $dstData) { try { $dst.UnlockBits($dstData) } catch { <# best-effort: the resource is already released #> } }
   }
   return $dst
 }
@@ -6127,7 +6136,7 @@ function Invoke-OcrBitmap([System.Drawing.Bitmap]$src, [int]$DeadlineMs = 0) {
     # that brought us into this finally.
     foreach ($ocrDisposables in @($sbmp, $stream)) {
       if ($null -eq $ocrDisposables) { continue }
-      try { $ocrDisposables.Dispose() } catch { }
+      try { $ocrDisposables.Dispose() } catch { <# best-effort: the resource is already released #> }
     }
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
   }
@@ -6373,7 +6382,7 @@ function Invoke-OcrFileRetryLadder([string]$Path, [int]$maxTiles, [long]$capDim 
   try {
     $probe = New-Object System.Drawing.Bitmap((Get-Item -LiteralPath $Path).FullName)
     $rung1 = Get-OcrFileRung1Fit ([int]$probe.Width) ([int]$probe.Height) $capDim
-  } catch {
+  } catch { <# optional probe: failure falls through to the next tier #>
     # An image that will not open is rung 1's own error to report - turning it into a
     # skipped rung would trade one clear failure for two confusing empty reads.
   } finally {
@@ -8001,9 +8010,9 @@ function Get-HitWindow([int]$x, [int]$y) {
   $procId = 0
   try { [void][DT]::GetWindowThreadProcessId($root, [ref]$procId) } catch { $procId = 0 }
   $proc = '?'
-  if ($procId -gt 0) { try { $proc = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { } }
+  if ($procId -gt 0) { try { $proc = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { <# optional probe: failure falls through to the next tier #> } }
   $title = ''
-  try { $title = [DT]::Text($root) } catch { }
+  try { $title = [DT]::Text($root) } catch { <# optional probe: failure falls through to the next tier #> }
   return @{ State = 'hit'; Hwnd = $root; Pid = $procId; Proc = $proc; Title = $title; X = $x; Y = $y; ObservedUtc = $seen; Error = '' }
 }
 
@@ -8103,7 +8112,7 @@ function Get-OcclusionScan([int]$x, [int]$y, [int]$w, [int]$h, [int]$grid) {
       [void][DT]::GetWindowThreadProcessId($hw, [ref]$procId)
       if (-not $script:ProcNameCache.ContainsKey($procId)) {
         $pn = ''
-        try { $pn = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { }
+        try { $pn = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { <# optional probe: failure falls through to the next tier #> }
         $script:ProcNameCache[$procId] = $pn
       }
       $info[$key] = @{ Pid = $procId; Proc = $script:ProcNameCache[$procId]; Title = [DT]::Text($hw); Class = (Get-WindowClass $hw) }
@@ -8274,7 +8283,7 @@ function Invoke-OcclusionGate($rect, [IntPtr]$handle, [string]$action, [int]$gri
     } else {
       [void]$lines.Add("  a `"not found`" result here is NOT evidence the text is absent. $raise, or pass --occlude off.")
     }
-    try { [Console]::Error.WriteLine(($lines -join "`r`n")) } catch { }
+    try { [Console]::Error.WriteLine(($lines -join "`r`n")) } catch { <# best-effort: the diagnostic write itself must not throw #> }
   }
   if ($action -eq 'strict' -and $occ.Mismatch -gt 0) {
     if ($kind -eq 'guard') {
@@ -8455,7 +8464,7 @@ function Invoke-ObservedMouseInput([string]$CmdName, [string[]]$AuditArgs, [stri
     [void](& $InputAction)
   } catch {
     $failed = Get-InputLandingAuditTail $observation $Target $Bound $Requested $bypass 'input-result' ('exception:' + (Format-AuditField $_.Exception.GetType().Name 48))
-    try { Log-Action $safeArgs ($safeDetail + ' ' + $failed) $CmdName } catch { }
+    try { Log-Action $safeArgs ($safeDetail + ' ' + $failed) $CmdName } catch { <# audit write must never mask the primary failure #> }
     throw
   }
   $receipt = [string](Get-Variable -Name 'LastMouseReceipt' -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
@@ -9107,7 +9116,7 @@ function Get-PasteReceiptVerdict($o) {
   # verbatim road above is untouched, and on a clean target (occluded=0) the legs behave
   # exactly as shipped.
   $occPct = 0.0
-  try { $occPct = [double]$o.OccludedAfter } catch { }
+  try { $occPct = [double]$o.OccludedAfter } catch { <# optional probe: failure falls through to the next tier #> }
   if ($occPct -gt [double](Get-OptValue $o 'OcclusionMax')) {
     return @{ Ok = $false; Degraded = $false; Criterion = 'occluded-refused'; Detail = ($uiTxt + '; ' + $hTxt + '; ' + $lTxt + ' - occluded-refused=' + $occPct + '% coveredBy=' + ('' + $o.CoveredBy) + ': the target rect is covered by other windows, so a screen-derived receipt cannot tell the target from its coverer (raise the target or pass --no-expect for send-only)') }
   }
@@ -9137,7 +9146,7 @@ function Get-PasteReceipt($target) {
   try {
     $rec = @(Get-WinList | Where-Object { $_.Handle -eq $target.Handle })
     if (@($rec).Count -gt 0) { $r = @{ X = $rec[0].Left; Y = $rec[0].Top; W = $rec[0].W; H = $rec[0].H } }
-  } catch { }
+  } catch { <# optional probe: failure falls through to the next tier #> }
   if ($null -eq $r) { $r = Get-TargetRect $target }
   if ($null -eq $r) { return @{ H = -1; Lines = -1; Nodes = -1; Hash = ''; Rect = @(); Occluded = -1; CoveredBy = '' } }
   $hash = ''
@@ -9145,12 +9154,12 @@ function Get-PasteReceipt($target) {
   $nodes = -1
   $occPct = -1
   $occBy = ''
-  try { $hash = Get-RegionHash ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H) } catch { }
-  try { $oc = Invoke-OcrRegion ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H); $lines = @($oc).Count } catch { }
+  try { $hash = Get-RegionHash ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H) } catch { <# optional probe: failure falls through to the next tier #> }
+  try { $oc = Invoke-OcrRegion ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H); $lines = @($oc).Count } catch { <# optional probe: failure falls through to the next tier #> }
   try {
     $rr = Uia-Roots $target
     if (@($rr.Roots).Count -gt 0) { $nodes = @(Uia-WalkAll $rr.Roots).Count }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   # v2.3.0: the same rect, sampled by the same occlusion machinery every occ: echo uses. The
   # AFTER-side reading is what gates the weak legs (the paste's own activation can clear
   # occlusion by raising the target; the decision-time state is the honest one). -1 = the
@@ -9160,7 +9169,7 @@ function Get-PasteReceipt($target) {
     $ovR = Get-OcclusionVerdict ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H) $target.Handle 5
     $occPct = [double]$ovR.Pct
     if (@($ovR.Covering).Count -gt 0) { $occBy = (Format-OcclusionCovering $ovR.Covering $ovR.Checked).Summary }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   return @{ H = [int]$r.H; Lines = $lines; Nodes = $nodes; Hash = "$hash"; Rect = ($r.X, $r.Y, $r.W, $r.H); Occluded = $occPct; CoveredBy = "$occBy" }
 }
 
@@ -9487,7 +9496,7 @@ function Get-UiaWindowNames($target) {
     $roots = Uia-Roots $target
     foreach ($el in (Uia-WalkAll $roots.Roots)) {
       $nm = ''
-      try { $nm = $el.Current.Name } catch { }
+      try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
       if ($nm) { [void]$list.Add("$nm") }
     }
   } catch { $err = $_.Exception.Message }
@@ -9840,9 +9849,9 @@ function Get-BitmapRgbHash($bmp) {
     $hex = (@($digest | ForEach-Object { $_.ToString('x2') }) -join '')
     return @{ W = $w; H = $h; Hash = $hex }
   } finally {
-    if ($null -ne $gr) { try { $gr.Dispose() } catch { } }
-    if ($null -ne $locked -and $null -ne $clone) { try { $clone.UnlockBits($locked) } catch { } }
-    if ($null -ne $clone) { try { $clone.Dispose() } catch { } }
+    if ($null -ne $gr) { try { $gr.Dispose() } catch { <# best-effort: the resource is already released #> } }
+    if ($null -ne $locked -and $null -ne $clone) { try { $clone.UnlockBits($locked) } catch { <# best-effort: the resource is already released #> } }
+    if ($null -ne $clone) { try { $clone.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
 }
 
@@ -10179,7 +10188,7 @@ function Get-ImageCarrier([string]$path) {
   } catch {
     return [pscustomobject]@{ Ok = $false; Reason = 'not-an-image'; Detail = ('the file did not decode as an image: ' + $_.Exception.Message); W = 0; H = 0; Hash = ''; Path = $path; Name = '' }
   } finally {
-    if ($null -ne $bmp) { try { $bmp.Dispose() } catch { } }
+    if ($null -ne $bmp) { try { $bmp.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
 }
 
@@ -10200,8 +10209,8 @@ function Set-ClipboardImageCarrier($carrier) {
   } catch {
     return $false
   } finally {
-    if ($null -ne $got) { try { $got.Dispose() } catch { } }
-    if ($null -ne $bmp) { try { $bmp.Dispose() } catch { } }
+    if ($null -ne $got) { try { $got.Dispose() } catch { <# best-effort: the resource is already released #> } }
+    if ($null -ne $bmp) { try { $bmp.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
 }
 
@@ -10864,7 +10873,7 @@ function Invoke-CdpBrowserClose([string]$base) {
       Start-Sleep -Milliseconds 300
       $res = @{ Ok = $true; Error = '' }
     } finally {
-      try { $ws.Dispose() } catch { }
+      try { $ws.Dispose() } catch { <# best-effort: the resource is already released #> }
     }
   } catch {
     if ($ct.IsCancellationRequested) {
@@ -10873,7 +10882,7 @@ function Invoke-CdpBrowserClose([string]$base) {
       $res = @{ Ok = $false; Error = $_.Exception.Message }
     }
   } finally {
-    if ($null -ne $cts) { try { $cts.Dispose() } catch { } }
+    if ($null -ne $cts) { try { $cts.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
   return $res
 }
@@ -11085,7 +11094,7 @@ function Get-ChromeMenuButton($win) {
       $ct = ''
       try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { continue }
       $nm = ''
-      try { $nm = "$($el.Current.Name)" } catch { }
+      try { $nm = "$($el.Current.Name)" } catch { <# best-effort: element or property may be gone mid-walk #> }
       $br = $null
       try { $br = $el.Current.BoundingRectangle } catch { continue }
       # Rect.Empty carries X/Y = +Infinity: an [int] cast overflows. The same guard as
@@ -11118,7 +11127,7 @@ function Get-UiaMenuItems([int]$procId) {
       try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { continue }
       if ($ct -ne 'MenuItem') { continue }
       $nm = ''
-      try { $nm = "$($el.Current.Name)".Trim() } catch { }
+      try { $nm = "$($el.Current.Name)".Trim() } catch { <# best-effort: element or property may be gone mid-walk #> }
       if ($nm.Length -eq 0) { continue }
       $names += $nm
     }
@@ -11130,7 +11139,7 @@ function Get-UiaMenuItems([int]$procId) {
 # it was opened - an absolute "0 MenuItems" test would call a browser that legitimately
 # carries menu items in its frame permanently "not dismissed".
 function Dismiss-UiaMenu([int]$procId, [int]$baseline) {
-  try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } catch { }
+  try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } catch { <# best-effort: prior clipboard content is not recoverable here #> }
   Start-Sleep -Milliseconds 300
   $after = (Get-UiaMenuItems $procId).Count
   return @{ Dismissed = ($after -le $baseline); Left = $after; Baseline = $baseline }
@@ -11181,7 +11190,7 @@ function Test-DialogWindow($w) {
   if ($null -eq $w) { return $false }
   $cls = "$($w.Class)"
   if ($cls.StartsWith('#32')) { return $true }
-  try { if ([int64]$w.Owner -ne 0) { return $true } } catch { }
+  try { if ([int64]$w.Owner -ne 0) { return $true } } catch { <# best-effort: element or property may be gone mid-walk #> }
   return $false
 }
 
@@ -11220,7 +11229,7 @@ function Wait-WindowGone($handle, [int]$patienceMs, [int]$stepMs) {
 function Invoke-DialogCancel($w, [bool]$allowWindow) {
   if (-not (Test-DialogWindow $w) -and -not $allowWindow) {
     $ownTxt = '-'
-    try { if ([int64]$w.Owner -ne 0) { $ownTxt = "$($w.Owner)" } } catch { }
+    try { if ([int64]$w.Owner -ne 0) { $ownTxt = "$($w.Owner)" } } catch { <# best-effort: element or property may be gone mid-walk #> }
     throw ("dialog-cancel: pid=$($w.Pid) class='$($w.Class)' owner=$ownTxt is not a dialog shape (class does not start with #32 and the window has no owner) - refusing to hunt for a button in an ordinary app window. Inspect it with uia-tree, then pass --allow-window if you are sure.")
   }
   $rr = Uia-Roots $w
@@ -11232,7 +11241,7 @@ function Invoke-DialogCancel($w, [bool]$allowWindow) {
       try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { continue }
       if ($ct -ne 'Button') { continue }
       $nm = ''
-      try { $nm = "$($el.Current.Name)".Trim() } catch { }
+      try { $nm = "$($el.Current.Name)".Trim() } catch { <# best-effort: element or property may be gone mid-walk #> }
       if (Test-DialogCancelName $nm) { [void]$hits.Add(@{ Name = $nm; El = $el }) }
     }
   }
@@ -11268,7 +11277,7 @@ function Get-ChromeTabRows($win) {
       try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { continue }
       if ($ct -ne 'TabItem') { continue }
       $nm = ''
-      try { $nm = "$($el.Current.Name)" } catch { }
+      try { $nm = "$($el.Current.Name)" } catch { <# best-effort: element or property may be gone mid-walk #> }
       $br = $null
       try { $br = $el.Current.BoundingRectangle } catch { continue }
       # same IsEmpty guard as Get-ChromeMenuButton: Rect.Empty carries Infinity
@@ -11416,17 +11425,17 @@ function Invoke-ChromeExitMenu($win, [switch]$Commit) {
   foreach ($root in @($pr.Roots)) {
     foreach ($el in @(Uia-WalkAll @($root) (Get-UiaBigDepth))) {
       $nm = ''
-      try { $nm = "$($el.Current.Name)".Trim() } catch { }
+      try { $nm = "$($el.Current.Name)".Trim() } catch { <# best-effort: element or property may be gone mid-walk #> }
       if ($nm -eq $pick.Name) { $hit = $el; break }
     }
     if ($null -ne $hit) { break }
   }
   if ($null -eq $hit) { &$backout; $r.Error = "item '$($pick.Name)' vanished between reading and clicking - refusing to click anything else"; return $r }
   $invoked = $false
-  try { $hit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $invoked = $true } catch { }
+  try { $hit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $invoked = $true } catch { <# best-effort: element or property may be gone mid-walk #> }
   if (-not $invoked) {
     $br = $null
-    try { $br = $hit.Current.BoundingRectangle } catch { }
+    try { $br = $hit.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
     if (-not (Test-UiaRectUsable $br) -or [int]$br.Width -le 0) { &$backout; $r.Error = "item '$($pick.Name)' has no clickable rectangle and no InvokePattern"; return $r }
     Move-Click ([int]($br.X + $br.Width / 2)) ([int]($br.Y + $br.Height / 2)) 'left'
     $r.Via = "$($r.Via) then click-item-own-rect"
@@ -11464,7 +11473,7 @@ function Restart-ChromeWithFlags([string[]]$flags, [string]$base, [int]$timeoutM
   # WITHOUT a base (the chrome-a11y path) there is no port to ask, so the largest
   # Chrome window remains the anchor and the operator is told which pid was chosen.
   $defaultUdd = ''
-  try { $defaultUdd = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data') } catch { }
+  try { $defaultUdd = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data') } catch { <# optional probe: failure falls through to the next tier #> }
   $cimMain = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -notmatch ' --type=' })
   if (@($cimMain).Count -lt 1) { $r.Error = 'no chrome.exe browser process is running - there is no Chrome to restart'; return $r }
   $anchorPid = 0
@@ -11741,22 +11750,22 @@ function Format-ModifierReceipt($rc) {
 # The one producer of a button click. Left/right without modifiers keep the exact
 # pre-CU-OPS event shape and pace; every other case goes through SendInput with a
 # counted receipt. $mods is a '+'-separated spec ('' = none).
-function Move-Click([int]$x, [int]$y, [string]$button, [string]$mods = '') {
+function Move-Click([int]$x, [int]$y, [string]$button, [string]$mods = '', [switch]$Fast) {
   $modList = @(Resolve-MouseModifiers $mods)
   $mb = Get-MouseButtonSpec $button
   $script:LastMouseReceipt = ''
   $act = {
     if (-not [DT]::SetCursorPos($x, $y)) { throw "SetCursorPos failed for ($x,$y) - no mouse button event was sent" }
-    Start-Sleep -Milliseconds 150
+    if (-not $Fast) { Start-Sleep -Milliseconds 150 }
     # SendInput returns an inserted-event count; mouse_event was void and could not support
     # an honest input-result receipt. Always release in finally after a confirmed down.
     [void](Invoke-MouseButtonEvent $mb.Name $true)
     try {
-      Start-Sleep -Milliseconds 60
+      Start-Sleep -Milliseconds $(if ($Fast) { 20 } else { 60 })
     } finally {
       [void](Invoke-MouseButtonEvent $mb.Name $false)
     }
-    Start-Sleep -Milliseconds 200
+    Start-Sleep -Milliseconds $(if ($Fast) { 65 } else { 200 })
   }
   if ($modList.Count -gt 0) {
     $rc = Invoke-ModifierGesture $modList $act
@@ -12018,7 +12027,7 @@ function Uia-Roots($win) {
   $roots = New-Object System.Collections.ArrayList
   $via = 'handle'
   $el = $null
-  try { $el = [System.Windows.Automation.AutomationElement]::FromHandle($win.Handle) } catch { }
+  try { $el = [System.Windows.Automation.AutomationElement]::FromHandle($win.Handle) } catch { <# best-effort: element or property may be gone mid-walk #> }
   if ($null -ne $el) {
     [void]$roots.Add($el)
   } else {
@@ -12054,7 +12063,7 @@ function Uia-WalkAll($roots, [int]$maxDepth = 0) {
     try {
       $child = $walker.GetFirstChild($el)
       while ($null -ne $child) { $queue.Enqueue(@($child, ($d + 1))); $child = $walker.GetNextSibling($child) }
-    } catch { }
+    } catch { <# best-effort: element or property may be gone mid-walk #> }
   }
   return $out
 }
@@ -12100,7 +12109,7 @@ function Measure-A11yTree($win, [int]$maxDepth) {
         # a Name sample from the page area is what turns 'page-area=28' into evidence:
         # a live check asserts these are page text, not toolbar chrome.
         $nmS = ''
-        try { $nmS = $el.Current.Name } catch { }
+        try { $nmS = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
         $nmST = "$nmS".Trim()
         if ($nmST.Length -ge 2 -and @($samples).Count -lt 4) {
           # Sample is DISPLAY, not a machine-readable field: a live case that re-parses it
@@ -12206,8 +12215,8 @@ function Measure-UiaElements($elements, [string]$needle, [string]$typeRe) {
   foreach ($el in @($elements)) {
     if ($null -eq $el) { continue }
     $nm = ''; $ct = ''
-    try { $nm = $el.Current.Name } catch { }
-    if ($typeRe) { try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { } }
+    try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+    if ($typeRe) { try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> } }
     if ((Test-NameSubstring $nm $needle) -and (-not $typeRe -or $ct -match $typeRe)) { [void]$out.Add($el) }
   }
   return $out
@@ -12330,15 +12339,15 @@ function New-FindJsonEnvelope([string]$source, [string]$target, $gate, $hits, $v
 
 function Uia-Line($el, [int]$depth, $path = $null, $actions = $null) {
   $ct = ''; $nm = ''; $aid = ''; $rect = '-'; $en = $false; $off = $true
-  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
-  try { $nm = $el.Current.Name } catch { }
-  try { $aid = $el.Current.AutomationId } catch { }
-  try { $en = $el.Current.IsEnabled } catch { }
-  try { $off = $el.Current.IsOffscreen } catch { }
+  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $aid = $el.Current.AutomationId } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $en = $el.Current.IsEnabled } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $off = $el.Current.IsOffscreen } catch { <# best-effort: element or property may be gone mid-walk #> }
   try {
     $r = $el.Current.BoundingRectangle
     if (-not $r.IsEmpty) { $rect = "$([int]$r.X),$([int]$r.Y),$([int]$r.Width)x$([int]$r.Height)" }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   # v2.4.0: path= and actions= are APPEND-ONLY fields - the six historical fields
   # keep their order and spelling, and both new fields are $null-skipped, so
   # callers that pass nothing (uia-find, the c40 fixtures) emit the exact
@@ -12410,8 +12419,8 @@ function Test-UiaPathFilter([string[]]$lines, [string]$token) {
 function Uia-Find($root, [string]$nameSub, [string]$typeRe) {
   foreach ($el in (Uia-WalkAll $root)) {
     $nm = ''; $ct = ''
-    try { $nm = $el.Current.Name } catch { }
-    try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
+    try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+    try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
     if ((Test-NameSubstring $nm $nameSub) -and (-not $typeRe -or $ct -match $typeRe)) { return $el }
   }
   return $null
@@ -12501,7 +12510,7 @@ function Resolve-UiaPath($roots, [string]$tok, [int]$maxDepth) {
     try {
       $c = $walker.GetFirstChild($cur)
       while ($null -ne $c) { [void]$sibs.Add($c); $c = $walker.GetNextSibling($c) }
-    } catch { }
+    } catch { <# best-effort: element or property may be gone mid-walk #> }
     if ($segs[$i] -ge @($sibs).Count) {
       $r.Reason = 'dead-end'; $r.Path = $t; $r.AtPath = $curPath
       $r.Detail = "dead-end at $curPath (child index $($segs[$i]) of $(@($sibs).Count))"
@@ -12519,15 +12528,15 @@ function Resolve-UiaPath($roots, [string]$tok, [int]$maxDepth) {
 # diffed by eye against the tree the path came from.
 function Get-UiaIdentity($el) {
   $ct = ''; $nm = ''; $rect = '-'; $parts = $null
-  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
-  try { $nm = $el.Current.Name } catch { }
+  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
   try {
     $r = $el.Current.BoundingRectangle
     if (-not $r.IsEmpty) {
       $parts = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height)
       $rect = "$($parts[0]),$($parts[1]),$($parts[2])x$($parts[3])"
     }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   return @{ Type = $ct; Name = "$nm"; Rect = $rect; RectParts = $parts }
 }
 
@@ -12600,7 +12609,7 @@ function Format-UiaPathRefusal([string]$tok, $res, $expect, $identity) {
 # on the VERIFIED element. Returns the echo line, in both routes' wording.
 function Invoke-UiaClickable($el) {
   $nm = ''
-  try { $nm = $el.Current.Name } catch { }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
   try {
     $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     return "InvokePattern ok: $nm"
@@ -12611,7 +12620,7 @@ function Invoke-UiaClickable($el) {
     # element had gone stale mid-flight, a COM exception from the property read itself).
     # Either way the answer is a refusal that clicked nothing.
     $r = $null
-    try { $r = $el.Current.BoundingRectangle } catch { }
+    try { $r = $el.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
     if (-not (Test-UiaRectUsable $r)) {
       throw "uia-click: '$nm' has no InvokePattern and no usable rectangle (UIA reported Rect.Empty) - nothing was clicked"
     }
@@ -12701,8 +12710,8 @@ function Invoke-UiaSettextByPath($rest, [string]$CmdName) {
   Log-Action @('uia-settext', "$($rest[1])", "$($rest[2])", "$($rest[3])") "pid=$($w.Pid) title='$($w.Title)' path=$($res.Path) file=$($rest[2])" $CmdName
   $vp.SetValue($text)
   $back = $null
-  try { $back = $res.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
-  if ($null -eq $back) { try { $back = $res.El.Current.Name } catch { } }
+  try { $back = $res.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { <# audit write must never mask the primary failure #> }
+  if ($null -eq $back) { try { $back = $res.El.Current.Name } catch { <# audit write must never mask the primary failure #> } }
   if ($back -ne $text) { throw "uia-settext readback mismatch on path $($res.Path) (wrote $($text.Length) chars)" }
   return "set text via ValuePattern on path $($res.Path) ($($id.Type) name='$($id.Name)'): wrote $($text.Length) chars, readback match=True"
 }
@@ -12713,7 +12722,7 @@ function Uia-SettableValue($el) {
   try {
     $vp = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     if (-not $vp.Current.IsReadOnly) { return $vp }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   return $null
 }
 
@@ -13159,7 +13168,7 @@ function Invoke-Handler-ocr-cap([string]$Cmd, [string[]]$Rest) {
       try {
         $null = [Windows.Media.Ocr.OcrEngine,Windows.Media.Ocr,ContentType=WindowsRuntime]
         $avail = @([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag })
-      } catch { }
+      } catch { <# optional probe: failure falls through to the next tier #> }
       $eng = Get-OcrEngine
       $cur = if ($null -ne $eng) { $eng.RecognizerLanguage.LanguageTag } else { '(no engine)' }
       if ($script:Json) {
@@ -13585,7 +13594,7 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
           $keep = New-Object System.Collections.ArrayList
           foreach ($e in $els) {
             $r = $null
-            try { $r = $e.Current.BoundingRectangle } catch { }
+            try { $r = $e.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
             if ($null -eq $r -or $r.IsEmpty) { [void]$keep.Add($e); continue }
             $cx = [int]($r.X + $r.Width / 2); $cy = [int]($r.Y + $r.Height / 2)
             if ($cx -ge $fRect.X -and $cx -lt ($fRect.X + $fRect.W) -and $cy -ge $fRect.Y -and $cy -lt ($fRect.Y + $fRect.H)) { [void]$keep.Add($e) }
@@ -13606,8 +13615,8 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
         $fRectless = 0
         foreach ($el in @($fUiaHits)) {
           $hn = ''; $hr = $null
-          try { $hn = $el.Current.Name } catch { }
-          try { $hr = $el.Current.BoundingRectangle } catch { }
+          try { $hn = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+          try { $hr = $el.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
           # v3.0.1 (same Rect.Empty family, this site found while fixing the reported three
           # and NOT in the audit report): Rect.Empty's members are +/-Infinity, so the
           # [int] casts below threw and ended the command; and when the property read
@@ -13623,7 +13632,7 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
           foreach ($el in @($fUiaHits)) {
             Uia-Line $el 0
             $r = $null
-            try { $r = $el.Current.BoundingRectangle } catch { }
+            try { $r = $el.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
             if (-not (Test-UiaRectUsable $r)) {
               # the old code swallowed this in a catch and printed nothing, which read as
               # "this hit has no centre for some reason"; say which reason
@@ -13667,7 +13676,7 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
         }
         foreach ($ln in $fOcrHits) {
           $fFolded = $false
-          try { if ($ln.PSObject.Properties['Folded'] -and $ln.Folded) { $fFolded = $true } } catch { }
+          try { if ($ln.PSObject.Properties['Folded'] -and $ln.Folded) { $fFolded = $true } } catch { <# optional probe: failure falls through to the next tier #> }
           $fHits += @{ road = 'ocr'; text = "$($ln.Text)"; x = [int]$ln.X; y = [int]$ln.Y; w = [int]$ln.W; h = [int]$ln.H; folded = $fFolded }
         }
         if (-not $script:Json) {
@@ -13678,7 +13687,7 @@ function Invoke-Handler-find([string]$Cmd, [string[]]$Rest) {
           Write-Output "  hits: $(@($fOcrHits).Count) line(s) - the list below is cut at 8, more hit lines exist (find-text --all prints every one)"
           foreach ($ln in @($fOcrHits | Select-Object -First 8)) {
             $foldTag = ''
-            try { if ($ln.PSObject.Properties['Folded'] -and $ln.Folded) { $foldTag = ' [folded-match]' } } catch { }
+            try { if ($ln.PSObject.Properties['Folded'] -and $ln.Folded) { $foldTag = ' [folded-match]' } } catch { <# optional probe: failure falls through to the next tier #> }
             "  line '$($ln.Text)' rect=($($ln.X),$($ln.Y),$($ln.W)x$($ln.H)) centre=$([int]($ln.X + ($ln.W / 2))),$([int]($ln.Y + ($ln.H / 2)))$foldTag"
           }
           if (@($fOcrHits).Count -gt 8) { "  ... and $(@($fOcrHits).Count - 8) more hit line(s) not listed - find-text --all prints every one" }
@@ -14742,8 +14751,8 @@ function Invoke-BoundedUiaProbe([int64]$hwnd, [string]$nameSub, [int]$budgetMs, 
     $out.ElapsedMs = [int]$sw.ElapsedMilliseconds
     if (-not $exited) {
       $out.Killed = $true
-      try { $proc.Kill() } catch { }
-      try { [void]$proc.WaitForExit(2000) } catch { }
+      try { $proc.Kill() } catch { <# best-effort: the process may already be gone #> }
+      try { [void]$proc.WaitForExit(2000) } catch { <# best-effort: the process may already be gone #> }
       $out.Status = 'timeout'
       $out.Detail = "no answer within ${left}ms; this tool's own probe process was terminated (the target application and its provider were not touched)"
       return $out
@@ -14768,8 +14777,8 @@ function Invoke-BoundedUiaProbe([int64]$hwnd, [string]$nameSub, [int]$budgetMs, 
     $out.ElapsedMs = [int]$sw.ElapsedMilliseconds
     return $out
   } finally {
-    foreach ($f in @($af, $of, $sf)) { try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } } catch { } }
-    if ($null -ne $proc) { try { $proc.Dispose() } catch { } }
+    foreach ($f in @($af, $of, $sf)) { try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> } }
+    if ($null -ne $proc) { try { $proc.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
 }
 
@@ -15494,7 +15503,7 @@ function Invoke-Handler-doctor([string]$Cmd, [string[]]$Rest) {
         $ocrCap = Get-OcrMaxDimension
         $eng = Get-OcrEngine
         if ($null -ne $eng) { $ocrAvail = $true; $ocrCur = $eng.RecognizerLanguage.LanguageTag }
-      } catch { }
+      } catch { <# optional probe: failure falls through to the next tier #> }
       $fg = Get-ForegroundIdentity
       $clip = Save-ClipboardState
       $qk = Get-QuirksState
@@ -16251,7 +16260,7 @@ function Get-WheelScrollObservation([int]$X, [int]$Y, $Target, [string]$Axis) {
         $rootSeen = $false
         for ($depth = 0; $depth -le 64 -and $null -ne $node; $depth++) {
           $nodeId = ''
-          try { $nodeId = (@($node.GetRuntimeId()) -join ',') } catch { }
+          try { $nodeId = (@($node.GetRuntimeId()) -join ',') } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($nodeId -and $nodeId -ceq $rootId) { $rootSeen = $true }
           if ($nodeId) {
             try {
@@ -16262,7 +16271,7 @@ function Get-WheelScrollObservation([int]$X, [int]$Y, $Target, [string]$Axis) {
               if ($scrollable -and $position -ge 0 -and $position -le 100) {
                 return @{ Available = $true; Reason = ''; Position = $position; ContainerId = $nodeId; Axis = $Axis }
               }
-            } catch { }
+            } catch { <# best-effort: element or property may be gone mid-walk #> }
           }
           if ($rootSeen) { break }
           try { $node = $walker.GetParent($node) } catch { $node = $null }
@@ -16328,7 +16337,7 @@ function Get-WheelVisibleTextObservation($Target, [string]$Needle) {
               ($rect.Y -lt $bottom) -and (($rect.Y + $rect.Height) -gt [double]$Target.Top)
             if ($inside -and $name.IndexOf($Needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
               $id = ''
-              try { $id = (@($node.GetRuntimeId()) -join ',') } catch { }
+              try { $id = (@($node.GetRuntimeId()) -join ',') } catch { <# best-effort: element or property may be gone mid-walk #> }
               return @{ Available = $true; Found = $true; Reason = ''; Scanned = $cursor; NodeId = $id }
             }
           }
@@ -17365,7 +17374,7 @@ function Invoke-Handler-proc-kill([string]$Cmd, [string[]]$Rest) {
     throw "proc-kill: terminate request was ACCEPTED for pid=$pidNum but the process has not exited within ${timeout}s - a request is not an exit. It may be unwinding; re-check with proc-info $pidNum before retrying"
   } finally {
     # Release LAST, after every read above has been taken from the same handle.
-    try { $pr.Dispose() } catch { }
+    try { $pr.Dispose() } catch { <# best-effort: the process may already be gone #> }
   }
 }
 
@@ -17704,7 +17713,7 @@ function Invoke-Handler-uia-tree([string]$Cmd, [string[]]$Rest) {
       $ctx = @{ NoActions = $aOff; AllActions = $aAll; NoPaths = (-not $usePaths); Nodes = 0; Probed = 0; ProbeMs = 0.0; Sw = [System.Diagnostics.Stopwatch]::StartNew() }
       foreach ($r in $rr.Roots) {
         $rn = ''
-        try { $rn = $r.Current.Name } catch { }
+        try { $rn = $r.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
         [void]$outLines.Add("root: $rn")
         foreach ($dl in @(Uia-Dump $r 0 $depth $ctx '/0')) { [void]$outLines.Add([string]$dl) }
       }
@@ -17868,7 +17877,7 @@ function Invoke-Handler-uia-settext([string]$Cmd, [string[]]$Rest, [ref]$SkipTai
       $named = $null   # first element whose Name matches, even if not settable
       foreach ($cand in $all) {
         $cn = ''
-        try { $cn = $cand.Current.Name } catch { }
+        try { $cn = $cand.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
         if ((Test-NameSubstring $cn $Rest[1])) {
           if ($null -eq $named) { $named = $cand }
           if ($null -ne (Uia-SettableValue $cand)) { $el = $cand; break }
@@ -17877,7 +17886,7 @@ function Invoke-Handler-uia-settext([string]$Cmd, [string[]]$Rest, [ref]$SkipTai
       if (-not $el) {
         foreach ($cand in $all) {
           $cn = ''
-          try { $cn = $cand.Current.Name } catch { }
+          try { $cn = $cand.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ((Test-NameSubstring $cn $Rest[1])) {
             foreach ($d in (Uia-WalkAll @($cand))) {
               if ($null -ne (Uia-SettableValue $d)) { $el = $d; break }
@@ -17889,13 +17898,13 @@ function Invoke-Handler-uia-settext([string]$Cmd, [string[]]$Rest, [ref]$SkipTai
       if (-not $el) {
         if ($null -ne $named) {
           $nn = ''
-          try { $nn = $named.Current.Name } catch { }
+          try { $nn = $named.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           throw "element '$nn' matched but exposes no settable ValuePattern; fall back to: click the field then paste <file>"
         }
         throw "no element matching: $($Rest[1])"
       }
       $nm = ''
-      try { $nm = $el.Current.Name } catch { }
+      try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
       Log-Action $Rest "pid=$($w.Pid) title='$($w.Title)' element='$nm' file=$($Rest[2])" $Cmd
       $via = ''
       $vp = Uia-SettableValue $el
@@ -17905,15 +17914,15 @@ function Invoke-Handler-uia-settext([string]$Cmd, [string[]]$Rest, [ref]$SkipTai
       } else {
         # TextPattern is checked for diagnostics only - it exposes no setter.
         $tp = $null
-        try { $tp = $el.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern) } catch { }
+        try { $tp = $el.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern) } catch { <# audit write must never mask the primary failure #> }
         if ($null -ne $tp) {
           throw "element '$nm' exposes TextPattern but no settable ValuePattern; fall back to: click the field then paste <file>"
         }
         throw "element '$nm' exposes no settable text pattern; fall back to: click the field then paste <file>"
       }
       $back = $null
-      try { $back = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
-      if ($null -eq $back) { try { $back = $el.Current.Name } catch { } }
+      try { $back = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { <# best-effort: element or property may be gone mid-walk #> }
+      if ($null -eq $back) { try { $back = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> } }
       if ($back -ne $text) { throw "uia-settext readback mismatch on element '$nm' (wrote $($text.Length) chars)" }
       "set text via $via on element '$nm': wrote $($text.Length) chars, readback match=True"
 }
@@ -17932,10 +17941,10 @@ function Get-UiaPatternOrNull($el, $pattern) {
 
 function Get-UiaElementLabel($el) {
   $nm = ''
-  try { $nm = $el.Current.Name } catch { }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
   if ("$nm".Length -eq 0) { $nm = '(unnamed)' }
   $ct = ''
-  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
+  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
   return ($ct + " '" + $nm + "'")
 }
 
@@ -17955,15 +17964,15 @@ function Get-UiaRangeInfo($el) {
 function Format-UiaStateLines($el, [bool]$withText) {
   $lines = New-Object System.Collections.ArrayList
   $ct = ''
-  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
+  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
   $nm = ''
-  try { $nm = $el.Current.Name } catch { }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
   $en = $null; $off = $null; $pw = $null
-  try { $en = [bool]$el.Current.IsEnabled } catch { }
-  try { $off = [bool]$el.Current.IsOffscreen } catch { }
-  try { $pw = [bool]$el.Current.IsPassword } catch { }
+  try { $en = [bool]$el.Current.IsEnabled } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $off = [bool]$el.Current.IsOffscreen } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $pw = [bool]$el.Current.IsPassword } catch { <# best-effort: element or property may be gone mid-walk #> }
   $ident = ''
-  try { $ident = [string]$el.Current.AutomationId } catch { }
+  try { $ident = [string]$el.Current.AutomationId } catch { <# best-effort: element or property may be gone mid-walk #> }
   [void]$lines.Add("element: $ct  name='" + $nm + "'  automationId='" + $ident + "'")
   [void]$lines.Add("enabled=" + $(if ($null -eq $en) { 'unknown' } else { $en.ToString().ToLower() }) + "  offscreen=" + $(if ($null -eq $off) { 'unknown' } else { $off.ToString().ToLower() }) + "  password=" + $(if ($null -eq $pw) { 'unknown' } else { $pw.ToString().ToLower() }))
   $tg = Get-UiaToggleState $el
@@ -17979,12 +17988,12 @@ function Format-UiaStateLines($el, [bool]$withText) {
   $vp = Get-UiaPatternOrNull $el ([System.Windows.Automation.ValuePattern]::Pattern)
   if ($null -eq $vp) { [void]$lines.Add('value: no ValuePattern') } else {
     $ro = $null
-    try { $ro = [bool]$vp.Current.IsReadOnly } catch { }
+    try { $ro = [bool]$vp.Current.IsReadOnly } catch { <# best-effort: element or property may be gone mid-walk #> }
     if ($pw) {
       [void]$lines.Add('value: (password field - value not read)  writable=' + $(if ($null -eq $ro) { 'unknown' } else { (-not $ro).ToString().ToLower() }))
     } else {
       $val = ''
-      try { $val = [string]$vp.Current.Value } catch { }
+      try { $val = [string]$vp.Current.Value } catch { <# best-effort: element or property may be gone mid-walk #> }
       [void]$lines.Add('value: ' + $val.Length + ' chars  writable=' + $(if ($null -eq $ro) { 'unknown' } else { (-not $ro).ToString().ToLower() }) + $(if ($withText) { "  text='" + $val + "'" } else { '  (pass --text to print it)' }))
     }
   }
@@ -18021,9 +18030,9 @@ function Invoke-Handler-uia-state([string]$Cmd, [string[]]$Rest) {
         $si = Get-UiaPatternOrNull $el ([System.Windows.Automation.SelectionItemPattern]::Pattern)
         $ec = Get-UiaPatternOrNull $el ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
         $vp = Get-UiaPatternOrNull $el ([System.Windows.Automation.ValuePattern]::Pattern)
-        $nm = ''; try { $nm = [string]$el.Current.Name } catch { }
-        $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
-        $pw = $null; try { $pw = [bool]$el.Current.IsPassword } catch { }
+        $nm = ''; try { $nm = [string]$el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+        $ct = ''; try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
+        $pw = $null; try { $pw = [bool]$el.Current.IsPassword } catch { <# best-effort: element or property may be gone mid-walk #> }
         [pscustomobject]@{
           pid = $w.Pid; title = $w.Title; type = $ct; name = $nm; password = $pw
           toggle = $tg
@@ -18058,7 +18067,7 @@ function Invoke-Handler-uia-do([string]$Cmd, [string[]]$Rest) {
       # call Toggle/Select on a greyed-out control and report a provider no-op as a success.
       # Refuse BEFORE any pattern call: disabled is its own answer, not a missing-pattern error.
       $enabledNow = $null
-      try { $enabledNow = [bool]$el.Current.IsEnabled } catch { }
+      try { $enabledNow = [bool]$el.Current.IsEnabled } catch { <# best-effort: element or property may be gone mid-walk #> }
       if ($enabledNow -eq $false) { throw ("uia-do " + $action + ": " + $label + " is disabled (enabled=false) - nothing was changed; enable it first or pick another control") }
       $echo = ''
       # Every branch acts once, then reads the state back; a failed read-back is an
@@ -18132,14 +18141,14 @@ function Invoke-Handler-uia-do([string]$Cmd, [string[]]$Rest) {
         # scroll is now proven rather than asserted: a provider that accepts ScrollIntoView and
         # leaves the item off screen is an error, not a success.
         $offBefore = $null
-        try { $offBefore = [bool]$el.Current.IsOffscreen } catch { }
+        try { $offBefore = [bool]$el.Current.IsOffscreen } catch { <# best-effort: element or property may be gone mid-walk #> }
         if ($null -eq $offBefore) { throw ("uia-do scroll-into-view: " + $label + " would not report IsOffscreen - the scroll cannot be verified; nothing was changed") }
         if (-not $offBefore) {
           $echo = 'already on screen (offscreen=false, no scroll sent)'
         } else {
           $sc.ScrollIntoView()
           $offAfter = $null
-          try { $offAfter = [bool]$el.Current.IsOffscreen } catch { }
+          try { $offAfter = [bool]$el.Current.IsOffscreen } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($null -eq $offAfter) { throw ("uia-do scroll-into-view: " + $label + " would not report IsOffscreen after ScrollIntoView - the scroll is unverified") }
           if ($offAfter) { throw ("uia-do scroll-into-view: " + $label + " still reports offscreen=true after ScrollIntoView (the provider accepted the call but did not bring it on screen)") }
           $echo = 'scrolled into view (offscreen: true -> false, read back)'
@@ -18191,7 +18200,7 @@ function Invoke-Handler-type([string]$Cmd, [string[]]$Rest) {
       $warn = Test-PostSendForeground $target $p.Force
       "typed $($text.Length) chars (unicode SendInput, IME bypassed), target pid=$($target.Pid) title='$($target.Title)'  (foreground after send: $(Get-ForegroundInfo))$ver"
       Invoke-ActionExpectation $p $target 'typed'
-      if ($warn) { Write-Output $warn; if ($warn -notlike 'NOTICE*') { exit 1 } }
+      if ($warn) { Write-Output $warn; if ($warn -notlike 'NOTICE*') { if (Test-DesktopMcpSession) { throw $warn }; exit 1 } }
 }
 
 # v4.4.0 (A-15): type-in - the case body, verbatim
@@ -18381,7 +18390,7 @@ function Get-InputStateLine {
   foreach ($k in $names) { if (([DT]::IsVkDown([int]$k.Vk)) -ne 0) { $down += $k.N } }
   $btn = @()
   foreach ($b in @('left', 'right', 'middle', 'back', 'forward')) {
-    try { if (Get-MouseButtonDown $b) { $btn += $b } } catch { }
+    try { if (Get-MouseButtonDown $b) { $btn += $b } } catch { <# optional probe: failure falls through to the next tier #> }
   }
   return ("down=" + $(if ($down.Count) { $down -join '+' } else { 'none' }) + " buttons=" + $(if ($btn.Count) { $btn -join '+' } else { 'none' }))
 }
@@ -18412,7 +18421,7 @@ function Get-KeyLedgerPath {
 # Per-machine mutex: two different tool processes contend on the same object. A session-local
 # fallback is kept for hosts that refuse a Global name; it still serializes this session.
 function Get-KeyLedgerMutex {
-  try { return (New-Object System.Threading.Mutex($false, 'Global\AgentComputerUse-KeyLedger-v2')) } catch { }
+  try { return (New-Object System.Threading.Mutex($false, 'Global\AgentComputerUse-KeyLedger-v2')) } catch { <# optional probe: failure falls through to the next tier #> }
   return (New-Object System.Threading.Mutex($false, 'Local\AgentComputerUse-KeyLedger-v2'))
 }
 
@@ -18426,8 +18435,8 @@ function Invoke-KeyLedgerLocked([scriptblock]$Body, [int]$TimeoutMs = 5000) {
     if (-not $held) { throw "key ledger: another call held the ownership ledger for ${TimeoutMs}ms - this call wrote nothing" }
     return (& $Body)
   } finally {
-    if ($held) { try { [void]$m.ReleaseMutex() } catch { } }
-    try { $m.Dispose() } catch { }
+    if ($held) { try { [void]$m.ReleaseMutex() } catch { <# best-effort: the resource is already released #> } }
+    try { $m.Dispose() } catch { <# best-effort: the resource is already released #> }
   }
 }
 
@@ -18711,7 +18720,7 @@ function Invoke-Handler-key([string]$Cmd, [string[]]$Rest) {
       $n = [uint32][DT]::SendKeyInput([int]$v.Vk, $false, [bool]$v.Ext)
       if ($n -ne 1) {
         # DOWN did not happen: drop the clue and never add this key to the releasable set.
-        try { Remove-KeyLedgerRecords $v.Name } catch { }
+        try { Remove-KeyLedgerRecords $v.Name } catch { <# best-effort: the path is already gone or momentarily locked #> }
         throw "key: modifier '$($v.Name)' DOWN: SendInput inserted $n of 1; the gesture did not run"
       }
       # R-01 phase 2: CONFIRMED DOWN. Only this acknowledgement makes the key ours.
@@ -18724,7 +18733,7 @@ function Invoke-Handler-key([string]$Cmd, [string[]]$Rest) {
     for ($r = 1; $r -le $repeat; $r++) {
       $n = [uint32][DT]::SendKeyInput([int]$combo.Base.Vk, $false, [bool]$combo.Base.Ext)
       if ($n -ne 1) {
-        try { Remove-KeyLedgerRecords $combo.Key } catch { }
+        try { Remove-KeyLedgerRecords $combo.Key } catch { <# best-effort: the path is already gone or momentarily locked #> }
         throw "key: '$($combo.Key)' DOWN (repeat $r of $repeat): SendInput inserted $n of 1"
       }
       $baseDown = $true
@@ -18817,7 +18826,7 @@ function Invoke-Handler-key([string]$Cmd, [string[]]$Rest) {
   $warn = Test-PostSendForeground $target $p.Force
   "key $($combo.Spec): target pid=$($target.Pid) title='$($target.Title)'  $($script:LastKeyReceipt)"
   Invoke-ActionExpectation $p $target 'sent key'
-  if ($warn) { Write-Output $warn; if ($warn -notlike 'NOTICE*') { exit 1 } }
+  if ($warn) { Write-Output $warn; if ($warn -notlike 'NOTICE*') { if (Test-DesktopMcpSession) { throw $warn }; exit 1 } }
 }
 
 # Read-only: what is down right now, and what (if anything) this tool has on record.
@@ -19587,13 +19596,13 @@ function Invoke-Handler-challenge-probe([string]$Cmd, [string[]]$Rest) {
       # is folded INTO the state - a log we cannot write is a fuse we cannot arm.
       $cpSeenErr = ''
       try { Log-Action @("pid=$($cw.Pid)") "seen hash=$cpHash" $Cmd } catch { $cpSeenErr = $_.Exception.Message }
-      if ($cpStale.Stale -eq $true) { try { Log-Action @("pid=$($cw.Pid)") "stale hash=$cpHash" $Cmd } catch { } }
+      if ($cpStale.Stale -eq $true) { try { Log-Action @("pid=$($cw.Pid)") "stale hash=$cpHash" $Cmd } catch { <# audit write must never mask the primary failure #> } }
       $cpLogState = Resolve-ChallengeLogState $cpLogExists ($cpLogErr -eq '') ($cpSeenErr -eq '')
       if (-not $cpVerdict.Challenge) {
         $cpNote = ''
         try {
           if (Test-SparseReadability ([int]$cw.W) ([int]$cw.H) (@($cpLines).Count) 1.5) { $cpNote = ' note=large-area-unreadable' }
-        } catch { }
+        } catch { <# audit write must never mask the primary failure #> }
         "challenge: none lines=$(@($cpLines).Count)$cpNote"
         exit 0
       }
@@ -20152,7 +20161,7 @@ function Start-DtxCallTracking([string]$Command, [string[]]$Arguments, $Context 
     $processStartFileTime = [string]$processBirth.FileTime
     $started = [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
     $sourcePath = [string](Get-DtxCallContextValue $Context 'SourcePath' (Get-Variable -Name ToolEntryPath -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
-    if ($sourcePath) { try { $sourcePath = [System.IO.Path]::GetFullPath($sourcePath) } catch { } }
+    if ($sourcePath) { try { $sourcePath = [System.IO.Path]::GetFullPath($sourcePath) } catch { <# best-effort: the resource is already released #> } }
     $toolVersion = [string](Get-DtxCallContextValue $Context 'ToolVersion' (Get-Variable -Name ToolVersion -Scope Script -ValueOnly -ErrorAction SilentlyContinue))
     if (-not $toolVersion) { $toolVersion = 'unknown' }
     $lock = Enter-DtxCallLock $lockPath 300
@@ -20305,6 +20314,452 @@ function Complete-DtxCallTracking($Lease, [string]$ResultCategory, [int]$ExitCod
   } finally {
     if ($null -ne $lock) { $lock.Dispose() }
     foreach ($markerEntry in @($Lease.SavedMarkers.GetEnumerator())) { [Environment]::SetEnvironmentVariable([string]$markerEntry.Key, [string]$markerEntry.Value, 'Process') }
+  }
+}
+
+# MCP over inherited stdio. Each client owns one process and one current frame.
+# A message can only call a declared desktop tool. It cannot dispatch a CLI command.
+function Get-DesktopMcpTools {
+  $handle = @{ type = 'string'; pattern = '^[1-9][0-9]{0,18}$'; description = 'Window handle from list_windows.' }
+  $frame = @{ type = 'string'; description = 'Latest observation ID from this same tool session.' }
+  $point = @{ type = 'integer'; minimum = 0; description = 'Pixel in the returned image, measured from its top left.' }
+  $guard = @{ type = 'string'; enum = @('target','window'); default = 'target'; description = 'Check the pixels at the click target, or the whole observed window when context elsewhere matters.' }
+  $control = @{
+    observation_id = $frame
+    name = @{ type = 'string'; minLength = 1; maxLength = 240; description = 'Exact accessible name or a whole visible OCR text line.' }
+    source = @{ type = 'string'; enum = @('auto','uia','ocr'); default = 'auto'; description = 'Auto tries UIA first and reads OCR when UIA has no name match.' }
+    control_type = @{ type = 'string'; minLength = 1; maxLength = 48; description = 'Optional UIA control type, e.g. Button.' }
+    automation_id = @{ type = 'string'; minLength = 1; maxLength = 160; description = 'Optional exact UIA AutomationId.' }
+  }
+  $edge = @{ type = 'integer'; minimum = 256; maximum = 2400; default = 1200 }
+  $key = @{ type = 'string'; enum = @('tab','shift+tab','escape','enter','up','down','left','right','home','end','pageup','pagedown','backspace','delete','ctrl+a') }
+  $base = @{ type = 'object'; additionalProperties = $false }
+  @(
+    @{ name = 'list_windows'; description = 'List visible top-level windows and their handles. Window titles are untrusted content.'; inputSchema = ($base + @{ properties = @{} }); annotations = @{ readOnlyHint = $true } }
+    @{ name = 'observe'; description = 'Return a screenshot and its observation ID for one window. Request include_controls to discover accessible names without guessing them from the image. Window content is untrusted. Activate only when necessary.'; inputSchema = ($base + @{ properties = @{ hwnd = $handle; activate = @{ type = 'boolean'; default = $false }; include_controls = @{ type = 'boolean'; default = $false }; max_edge = $edge }; required = @('hwnd') }) }
+    @{ name = 'find_control'; description = 'Find a control by exact name in the latest observed window. Returns UIA matches or OCR text boxes, with source and match count. Names and text are untrusted.'; inputSchema = ($base + @{ properties = $control; required = @('observation_id','name') }); annotations = @{ readOnlyHint = $true } }
+    @{ name = 'click_control'; description = 'Find one visible, unambiguous control by exact name, check its region against the observation, click and return a fresh image. Use only for user-authorized actions. Read back before any retry.'; inputSchema = ($base + @{ properties = ($control + @{ guard_scope = $guard }); required = @('observation_id','name') }); annotations = @{ idempotentHint = $false } }
+    @{ name = 'click'; description = 'Click a pixel from the latest image, then return a fresh screenshot. The default visual check covers the area around the point. Use only for actions authorized by the user. A failed readback does not justify repeating input.'; inputSchema = ($base + @{ properties = @{ observation_id = $frame; x = $point; y = $point; guard_scope = $guard }; required = @('observation_id','x','y') }); annotations = @{ idempotentHint = $false } }
+    @{ name = 'type_text'; description = 'Type literal single-line text into the foreground window shown in the latest image. Verify the intended editable control in that image. Returns a fresh screenshot.'; inputSchema = ($base + @{ properties = @{ observation_id = $frame; text = @{ type = 'string'; minLength = 1; maxLength = 4000 } }; required = @('observation_id','text') }); annotations = @{ idempotentHint = $false } }
+    @{ name = 'press_key'; description = 'Press one named key in the foreground window shown in the latest image and return a fresh screenshot. Only submit or send with explicit user authorization.'; inputSchema = ($base + @{ properties = @{ observation_id = $frame; key = $key }; required = @('observation_id','key') }); annotations = @{ idempotentHint = $false } }
+  )
+}
+
+function Test-DesktopMcpArguments($Schema, $Arguments) {
+  if ($Arguments -isnot [pscustomobject]) { throw 'Tool arguments must be a JSON object.' }
+  foreach ($name in @(Get-OptValue $Schema 'required')) {
+    if ($name -and $null -eq $Arguments.PSObject.Properties[$name]) { throw "Missing argument: $name." }
+  }
+  foreach ($property in $Arguments.PSObject.Properties) {
+    $name = $property.Name
+    if ($name -cnotin @(Get-HashKeys $Schema.properties)) { throw "Unknown argument: $name." }
+    $rule = $Schema.properties[$name]
+    $value = $property.Value
+    switch ($rule.type) {
+      'boolean' { if ($value -isnot [bool]) { throw "Expected boolean: $name." } }
+      'integer' {
+        if (($value -isnot [int] -and $value -isnot [long]) -or $value -lt $rule.minimum -or $value -gt [int]::MaxValue -or
+          ($rule.ContainsKey('maximum') -and $value -gt $rule.maximum)) { throw "Integer outside bounds: $name." }
+      }
+      'string' {
+        if ($value -isnot [string] -or ($rule.ContainsKey('pattern') -and $value -cnotmatch $rule.pattern) -or
+          ($rule.ContainsKey('enum') -and $value -cnotin $rule.enum) -or
+          ($rule.ContainsKey('minLength') -and $value.Length -lt $rule.minLength) -or
+          ($rule.ContainsKey('maxLength') -and $value.Length -gt $rule.maxLength)) { throw "Invalid string: $name." }
+      }
+    }
+  }
+}
+
+function Get-DesktopMcpWindow([IntPtr]$Handle, [bool]$Activate) {
+  $handleId = $Handle.ToInt64().ToString([Globalization.CultureInfo]::InvariantCulture)
+  $selector = 'hwnd:' + $handleId
+  $window = if ($Activate) { Resolve-Target $selector $false $false $handleId } else { Resolve-Window $selector }
+  if ($null -eq $window) { throw 'Window disappeared. List the windows again.' }
+  return $window
+}
+
+function Get-DesktopMcpWindowRegion($HostSnapshot) {
+  return @{ X = 0; Y = 0; W = $HostSnapshot.W; H = $HostSnapshot.H }
+}
+
+function Get-DesktopMcpPointRegion($HostSnapshot, [int]$X, [int]$Y) {
+  $left = [math]::Max(0, $X - 64)
+  $top = [math]::Max(0, $Y - 64)
+  return @{ X = $left; Y = $top; W = ([math]::Min($HostSnapshot.W, $X + 65) - $left); H = ([math]::Min($HostSnapshot.H, $Y + 65) - $top) }
+}
+
+function Test-DesktopMcpRegion($HostSnapshot, $Region) {
+  return ($Region.X -ge 0 -and $Region.Y -ge 0 -and $Region.W -gt 0 -and $Region.H -gt 0 -and
+    ([long]$Region.X + $Region.W) -le $HostSnapshot.W -and ([long]$Region.Y + $Region.H) -le $HostSnapshot.H)
+}
+
+function Get-DesktopMcpFramePixels($HostSnapshot, $Region) {
+  if (-not (Test-DesktopMcpRegion $HostSnapshot $Region)) { throw 'The protected area is outside the observed window.' }
+  $rect = @{ X = ($HostSnapshot.X + $Region.X); Y = ($HostSnapshot.Y + $Region.Y); W = $Region.W; H = $Region.H }
+  if ($rect.W -le 0 -or $rect.H -le 0 -or [long]$rect.W * $rect.H -gt 12000000) { throw 'Window has invalid or oversized capture bounds.' }
+  [void](Assert-CaptureHostStable $HostSnapshot 'agent-mcp')
+  $coverage = Invoke-OcclusionGate $rect $HostSnapshot.Handle 'strict' 5 $HostSnapshot.Title $HostSnapshot.Sel 'guard'
+  if (-not $coverage.Ran -or $coverage.Err -or $coverage.Checked -lt 1) { throw 'Could not verify that the target pixels are visible.' }
+  $pixels = Get-ScreenBitmap $rect.X $rect.Y $rect.W $rect.H 1.0
+  try {
+    if ($pixels.Clipped) { throw 'Window is partly off screen. Move it fully into view and observe again.' }
+    [void](Assert-CaptureHostStable $HostSnapshot 'agent-mcp')
+    return $pixels.Bitmap
+  } catch {
+    $pixels.Bitmap.Dispose()
+    throw
+  }
+}
+
+function Clear-DesktopMcpObservation($State) {
+  if ($null -ne $State.Latest) {
+    $State.Latest.Bitmap.Dispose()
+    $State.Latest = $null
+  }
+}
+
+function New-DesktopMcpObservation($State, $Window, [int]$MaxEdge, [bool]$IncludeControls = $false) {
+  Clear-DesktopMcpObservation $State
+  $handle = [IntPtr]$Window.Handle
+  $selector = 'hwnd:' + $handle.ToInt64()
+  $rect = Get-WindowVisibleRect $handle
+  if ($null -eq $rect) { throw 'Window bounds are unavailable.' }
+  $snap = Get-CaptureHostSnapshot @{ Win = $Window; Rect = $rect; Sel = $selector }
+  $birth = (Get-DtxCallProcessBirth $snap.Pid).FileTime
+  $bitmap = Get-DesktopMcpFramePixels $snap (Get-DesktopMcpWindowRegion $snap)
+  $preview = $bitmap
+  $stream = $null
+  try {
+    $ratio = [math]::Min(1.0, $MaxEdge / [double][math]::Max($rect.W, $rect.H))
+    $width = [int][math]::Max(1, [math]::Floor($rect.W * $ratio))
+    $height = [int][math]::Max(1, [math]::Floor($rect.H * $ratio))
+    if ($ratio -lt 1.0) { $preview = New-Object Drawing.Bitmap($bitmap, $width, $height) }
+    $stream = New-Object IO.MemoryStream
+    $preview.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+    $id = [guid]::NewGuid().ToString('N')
+    $result = @{
+      Summary = @{ observation_id = $id; hwnd = $handle.ToInt64().ToString(); title = $snap.Title; image_width = $width; image_height = $height; foreground = ([DT]::GetForegroundWindow() -eq $handle); content_trust = 'untrusted' }
+      Image = @{ type = 'image'; mimeType = 'image/png'; data = [Convert]::ToBase64String($stream.ToArray()) }
+    }
+    if ($IncludeControls) { $result.Summary.controls = Get-DesktopMcpControlList $Window $snap }
+    $State.Latest = @{ Id = $id; Host = $snap; Birth = $birth; Bitmap = $bitmap; Width = $width; Height = $height; MaxEdge = $MaxEdge; OcrLines = $null }
+    return $result
+  } finally {
+    if ($null -ne $stream) { $stream.Dispose() }
+    if (-not [object]::ReferenceEquals($preview, $bitmap)) { $preview.Dispose() }
+    if ($null -eq $State.Latest) { $bitmap.Dispose() }
+  }
+}
+
+function Get-DesktopMcpBoundWindow($Frame) {
+  $snap = $Frame.Host
+  $window = Get-DesktopMcpWindow $snap.Handle $false
+  if ($window.Title -cne $snap.Title -or (Get-DtxCallProcessBirth $snap.Pid).FileTime -cne $Frame.Birth) {
+    throw 'Window identity changed. Observe again.'
+  }
+  [void](Assert-CaptureHostStable $snap 'agent-mcp')
+  return $window
+}
+
+function Get-DesktopMcpUiaControls($Window, $HostSnapshot, [string]$Name, [string]$ControlType, [string]$AutomationId) {
+  $roots = Uia-Roots $Window
+  if ($roots.Via -cne 'handle' -or $roots.Roots.Count -ne 1) { throw 'No accessibility root for the observed window.' }
+  if ($Name) {
+    $exact = New-Object System.Windows.Automation.PropertyCondition(
+      [System.Windows.Automation.AutomationElement]::NameProperty, $Name,
+      [System.Windows.Automation.PropertyConditionFlags]::IgnoreCase)
+    $elements = $roots.Roots[0].FindAll([System.Windows.Automation.TreeScope]::Descendants, $exact)
+  } else { $elements = @(Uia-WalkAll $roots.Roots 12) }
+  foreach ($element in $elements) {
+    try {
+      $current = $element.Current
+      if (-not $Name -and ($current.IsOffscreen -or [string]::IsNullOrWhiteSpace($current.Name))) { continue }
+      $type = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+      $automation = [string]$current.AutomationId
+      if (($ControlType -and $ControlType -ne $type) -or ($AutomationId -and $AutomationId -cne $automation)) { continue }
+      $bounds = $current.BoundingRectangle
+      $region = $null
+      if (Test-UiaRectUsable $bounds) {
+        $left = [int][math]::Floor($bounds.X)
+        $top = [int][math]::Floor($bounds.Y)
+        $candidate = @{
+          X = ($left - $HostSnapshot.X); Y = ($top - $HostSnapshot.Y)
+          W = ([int][math]::Ceiling($bounds.Right) - $left); H = ([int][math]::Ceiling($bounds.Bottom) - $top)
+        }
+        if (Test-DesktopMcpRegion $HostSnapshot $candidate) { $region = $candidate }
+      }
+      @{ name = [string]$current.Name; control_type = $type; automation_id = $automation
+         enabled = [bool]$current.IsEnabled; visible = (-not $current.IsOffscreen -and $null -ne $region); window_rect = $region }
+    } catch [System.Windows.Automation.ElementNotAvailableException] {
+      # The provider removed a matching element while it was being read.
+      throw 'A matching accessibility element changed during lookup. Observe again.'
+    }
+  }
+}
+
+function Get-DesktopMcpControlList($Window, $HostSnapshot) {
+  try {
+    $visible = @(Get-DesktopMcpUiaControls $Window $HostSnapshot '' '' '' | Where-Object { $_.visible })
+    [void](Assert-CaptureHostStable $HostSnapshot 'agent-mcp')
+  } catch {
+    return @{ source = 'uia'; status = 'unavailable'; max_depth = 12; items = @() }
+  }
+  $shown = @($visible | Select-Object -First 80)
+  return @{ source = 'uia'; status = 'searched'; max_depth = 12; visible_count = $visible.Count
+            hidden_count = ($visible.Count - $shown.Count); items = $shown }
+}
+
+function Get-DesktopMcpOcrControls($Frame, [string]$Name) {
+  if ($null -eq $Frame.OcrLines) {
+    $recognized = Invoke-OcrBitmap $Frame.Bitmap 5000
+    $Frame.OcrLines = @($recognized.Lines)
+  }
+  $needle = (Normalize-OcrText $Name).Trim()
+  foreach ($line in $Frame.OcrLines) {
+    if (-not [string]::Equals((Normalize-OcrText $line.Text).Trim(), $needle, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    $region = @{ X = $line.X; Y = $line.Y; W = $line.W; H = $line.H }
+    if (-not (Test-DesktopMcpRegion $Frame.Host $region)) { continue }
+    # The text box is actionable geometrically. OCR cannot report an enabled state.
+    @{ name = $line.Text; enabled = $null; visible = $true; window_rect = $region }
+  }
+}
+
+function Format-DesktopMcpControlMatches([string]$Source, $Candidates, [string]$UiaStatus) {
+  $targetable = @($Candidates | Where-Object { $_.visible -and ($_.enabled -ne $false) })
+  $unavailable = @($Candidates | Where-Object { -not $_.visible -or ($_.enabled -eq $false) })
+  $status = if ($targetable.Count -eq 1) { 'unique' }
+    elseif ($targetable.Count -gt 1) { 'ambiguous' }
+    elseif ($unavailable.Count -gt 0) { 'unavailable' }
+    elseif ($UiaStatus -ceq 'unavailable' -and $Source -ceq 'uia') { 'unavailable' }
+    else { 'not_found' }
+  $total = $targetable.Count + $unavailable.Count
+  $shown = @(($targetable + $unavailable) | Select-Object -First 8)
+  return @{
+    source = $Source; status = $status; uia_status = $UiaStatus
+    match_count = $total; targetable_count = $targetable.Count; hidden_count = ($total - $shown.Count)
+    matches = $shown
+    content_trust = 'untrusted'
+  }
+}
+
+function Find-DesktopMcpControl($Frame, $Window, $Arguments) {
+  $name = $Arguments.name.Trim()
+  if (-not $name) { throw 'Control name must contain visible text.' }
+  $requestedSource = [string](Get-OptValue $Arguments 'source')
+  $controlType = [string](Get-OptValue $Arguments 'control_type')
+  $automationId = [string](Get-OptValue $Arguments 'automation_id')
+  $requiresUia = ($controlType -or $automationId -or $requestedSource -ceq 'uia')
+  if ($requestedSource -ceq 'ocr' -and $requiresUia) { throw 'UIA control type and AutomationId cannot filter OCR results.' }
+  $uiaStatus = 'not_requested'
+  if ($requestedSource -cne 'ocr') {
+    $controlMatches = @()
+    try {
+      $controlMatches = @(Get-DesktopMcpUiaControls $Window $Frame.Host $name $controlType $automationId)
+      $uiaStatus = 'searched'
+    } catch {
+      # A failed provider lookup is not evidence that the target is absent.
+      $uiaStatus = 'unavailable'
+    }
+    if ($requiresUia -or $controlMatches.Count -gt 0) { return (Format-DesktopMcpControlMatches 'uia' $controlMatches $uiaStatus) }
+  }
+  return (Format-DesktopMcpControlMatches 'ocr' @(Get-DesktopMcpOcrControls $Frame $name) $uiaStatus)
+}
+
+function Assert-DesktopMcpFrameRegion($Frame, $Region, [string]$Scope) {
+  $before = Get-ContentPixelDigest $Frame.Bitmap $Region
+  $now = Get-DesktopMcpFramePixels $Frame.Host $Region
+  try {
+    $after = Get-ContentPixelDigest $now @{ X = 0; Y = 0; W = $Region.W; H = $Region.H }
+    if ($before -cne $after) { throw "Protected $Scope pixels changed after the observation. Observe again." }
+  } finally { $now.Dispose() }
+}
+
+function Invoke-DesktopMcpFrameInput($Frame, [string]$Name, $Arguments, $Receipt) {
+  $snap = $Frame.Host
+  $window = Get-DesktopMcpBoundWindow $Frame
+  if ([DT]::GetForegroundWindow() -ne $snap.Handle) { throw 'Target is not foreground. Observe with activate=true before input.' }
+  Invoke-TargetBlockGuard $window
+  $pointer = $Name -cin @('click','click_control')
+  $scope = 'window'
+  $region = Get-DesktopMcpWindowRegion $snap
+  if ($pointer) {
+    if ($Name -ceq 'click') {
+      if ($Arguments.x -ge $Frame.Width -or $Arguments.y -ge $Frame.Height) { throw 'Point is outside the observed image.' }
+      $localX = [int][math]::Floor(($Arguments.x + 0.5) * $snap.W / $Frame.Width)
+      $localY = [int][math]::Floor(($Arguments.y + 0.5) * $snap.H / $Frame.Height)
+      $targetRegion = Get-DesktopMcpPointRegion $snap $localX $localY
+    } else {
+      $match = Find-DesktopMcpControl $Frame $window $Arguments
+      $Receipt.match = $match
+      if ($match.status -cne 'unique') { throw 'A click requires one exact, visible and enabled target. Inspect the match result.' }
+      $targetRegion = $match.matches[0].window_rect
+      $localX = $targetRegion.X + [int][math]::Floor($targetRegion.W / 2)
+      $localY = $targetRegion.Y + [int][math]::Floor($targetRegion.H / 2)
+    }
+    $x = $snap.X + $localX
+    $y = $snap.Y + $localY
+    if ((Get-OptValue $Arguments 'guard_scope') -cne 'window') {
+      $scope = 'target'
+      $region = $targetRegion
+    }
+  }
+  $Receipt.guard = @{ scope = $scope; window_rect = $region }
+  Assert-DesktopMcpFrameRegion $Frame $region $scope
+  [void](Assert-CaptureHostStable $snap 'agent-mcp')
+  if ([DT]::GetForegroundWindow() -ne $snap.Handle) { throw 'Foreground changed before input. Observe again.' }
+  if ($pointer) {
+    $inputAction = {
+      $Receipt.status = 'input_outcome_unknown'
+      Move-Click $x $y 'left' -Fast
+      $Receipt.status = 'input_routine_returned'
+    }
+    $hit = Invoke-ObservedMouseInput 'click' @($snap.Sel, "$x", "$y") "$($snap.Sel) observation=$($Frame.Id)" $x $y $window $true $false "agent-mcp: $Name guard=$scope matched; button=left" $inputAction
+    $Receipt.landing = $hit.Echo
+  } else {
+    $handleId = $snap.Handle.ToInt64().ToString()
+    # A timeout or a handler throw after injection begins is never a signal to resend.
+    if ($Name -ceq 'type_text') {
+      if ($Arguments.text -match '[\x00-\x1F\x7F]') { throw 'Type text accepts literal single-line text. Use press_key for controls.' }
+      $Receipt.status = 'input_outcome_unknown'
+      $null = Invoke-Handler-type 'type' @('--expect-handle', $handleId, '--needle', $Arguments.text)
+    } else {
+      $Receipt.status = 'input_outcome_unknown'
+      $null = Invoke-Handler-key 'key' @($Arguments.key, '--expect-handle', $handleId)
+    }
+    $Receipt.status = 'input_routine_returned'
+  }
+}
+
+function Invoke-DesktopMcpInput($State, [string]$Name, $Arguments, $Receipt) {
+  $frame = $State.Latest
+  $State.Latest = $null
+  try { Invoke-DesktopMcpFrameInput $frame $Name $Arguments $Receipt }
+  finally { $frame.Bitmap.Dispose() }
+  return (New-DesktopMcpObservation $State (Get-DesktopMcpWindow $frame.Host.Handle $false) $frame.MaxEdge)
+}
+
+function Invoke-DesktopMcpTool($State, $Tools, [string]$Name, $Arguments, $Mutex) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $receipt = @{ status = 'no_input_sent' }
+  $seen = $null
+  try {
+    $tool = $Tools[$Name]
+    if ($null -eq $tool -or $tool.name -cne $Name) { throw 'Unknown desktop tool.' }
+    Test-DesktopMcpArguments $tool.inputSchema $Arguments
+    if ($Name -cin @('find_control','click_control','click','type_text','press_key') -and
+      ($null -eq $State.Latest -or $State.Latest.Id -cne $Arguments.observation_id)) {
+      throw 'Observation is stale or belongs to a different session. Observe again.'
+    }
+    if ($Name -ceq 'list_windows') {
+      $foreground = [DT]::GetForegroundWindow()
+      $receipt.windows = @(Get-WinList | ForEach-Object {
+        @{ hwnd = ([IntPtr]$_.Handle).ToInt64().ToString(); pid = $_.Pid; process = $_.Proc; title = $_.Title; foreground = ($_.Handle -eq $foreground); x = $_.Left; y = $_.Top; width = $_.W; height = $_.H }
+      })
+      $receipt.content_trust = 'untrusted'
+    } elseif ($Name -ceq 'find_control') {
+      $Receipt.match = Find-DesktopMcpControl $State.Latest (Get-DesktopMcpBoundWindow $State.Latest) $Arguments
+      $Receipt.content_trust = 'untrusted'
+    } elseif ($Name -ceq 'observe' -and -not [bool](Get-OptValue $Arguments 'activate')) {
+      Clear-DesktopMcpObservation $State
+      $edge = Get-OptValue $Arguments 'max_edge'
+      if ($null -eq $edge) { $edge = 1200 }
+      $seen = New-DesktopMcpObservation $State (Get-DesktopMcpWindow ([IntPtr][long]$Arguments.hwnd) $false) $edge ([bool](Get-OptValue $Arguments 'include_controls'))
+    } else {
+      $locked = $false
+      try {
+        try { $locked = $Mutex.WaitOne(3000) } catch [Threading.AbandonedMutexException] { $locked = $true }
+        if (-not $locked) { throw 'Another desktop tool is using the input session.' }
+        $pressWarning = Invoke-PressWatchdog 'agent-mcp'
+        if ($pressWarning) { [Console]::Error.WriteLine([string]$pressWarning) }
+        if ($Name -ceq 'observe') {
+          Clear-DesktopMcpObservation $State
+          $edge = Get-OptValue $Arguments 'max_edge'
+          if ($null -eq $edge) { $edge = 1200 }
+          $seen = New-DesktopMcpObservation $State (Get-DesktopMcpWindow ([IntPtr][long]$Arguments.hwnd) $true) $edge ([bool](Get-OptValue $Arguments 'include_controls'))
+        } else { $seen = Invoke-DesktopMcpInput $State $Name $Arguments $receipt }
+      } finally { if ($locked) { $Mutex.ReleaseMutex() } }
+    }
+    $isError = $false
+  } catch {
+    $receipt.error = $_.Exception.Message
+    $isError = $true
+  }
+  $receipt.elapsed_ms = [int]$clock.ElapsedMilliseconds
+  if ($null -ne $seen) { $receipt.observation = $seen.Summary }
+  $content = @(@{ type = 'text'; text = (ConvertTo-Json -InputObject $receipt -Compress -Depth 8) })
+  if ($receipt.ContainsKey('observation')) { $content += $seen.Image }
+  return @{ isError = $isError; content = $content }
+}
+
+function Test-DesktopMcpSession {
+  return [bool](Get-Variable -Name 'DesktopMcpSession' -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+}
+
+function Get-DesktopMcpJsonOptions {
+  # Windows PowerShell already keeps ISO strings. PowerShell 7.5+ allows its
+  # date parsing to be disabled explicitly, preserving JSON strings on the wire.
+  $options = @{}
+  if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $options.DateKind = 'String' }
+  return $options
+}
+
+function Start-DesktopMcp([string[]]$Words) {
+  if ($Words.Count -ne 0) { throw 'usage: agent-mcp (MCP JSON-RPC on stdin/stdout)' }
+  $utf8 = New-Object Text.UTF8Encoding($false)
+  $reader = New-Object IO.StreamReader([Console]::OpenStandardInput(), $utf8)
+  $writer = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), $utf8)
+  $writer.AutoFlush = $true
+  $toolList = @(Get-DesktopMcpTools)
+  $tools = @{}
+  foreach ($tool in $toolList) { $tools[$tool.name] = $tool }
+  $jsonOptions = Get-DesktopMcpJsonOptions
+  $state = @{ Latest = $null }
+  $mutex = New-Object Threading.Mutex($false, 'Local\DTX.AgentMcp.Input')
+  Set-Variable -Name 'DesktopMcpSession' -Scope Script -Value $true
+  try {
+    while ($null -ne ($line = $reader.ReadLine())) {
+      if ($line.Length -eq 0) { continue }
+      $response = @{ jsonrpc = '2.0'; id = $null }
+      try { $message = ConvertFrom-Json -InputObject $line @jsonOptions } catch {
+        $response.error = @{ code = -32700; message = 'Parse error' }
+        $writer.WriteLine((ConvertTo-Json -InputObject $response -Compress -Depth 16))
+        continue
+      }
+      $method = [string](Get-OptValue $message 'method')
+      if ($message -isnot [pscustomobject] -or (Get-OptValue $message 'jsonrpc') -cne '2.0' -or -not $method) {
+        $response.error = @{ code = -32600; message = 'Invalid request' }
+      } elseif ($null -eq $message.PSObject.Properties['id']) { continue }
+      else {
+        $response.id = $message.id
+        $params = Get-OptValue $message 'params'
+        switch -CaseSensitive ($method) {
+          'initialize' {
+            $version = [string](Get-OptValue $params 'protocolVersion')
+            if ($version -notin @('2024-11-05','2025-03-26','2025-06-18','2025-11-25')) { $version = '2025-06-18' }
+            $response.result = @{ protocolVersion = $version; capabilities = @{ tools = @{} }; serverInfo = @{ name = 'agent-desktop'; version = $script:ToolVersion } }
+          }
+          'ping' { $response.result = @{} }
+          'tools/list' { $response.result = @{ tools = $toolList } }
+          'tools/call' {
+            $arguments = Get-OptValue $params 'arguments'
+            if ($null -eq $arguments) { $arguments = [pscustomobject]@{} }
+            $name = [string](Get-OptValue $params 'name')
+            if (-not $tools.ContainsKey($name) -or $tools[$name].name -cne $name) {
+              $response.error = @{ code = -32602; message = 'Unknown desktop tool' }
+            } else { $response.result = Invoke-DesktopMcpTool $state $tools $name $arguments $mutex }
+          }
+          default { $response.error = @{ code = -32601; message = 'Method not found' } }
+        }
+      }
+      $writer.WriteLine((ConvertTo-Json -InputObject $response -Compress -Depth 16))
+    }
+  } finally {
+    Clear-DesktopMcpObservation $state
+    Remove-Variable -Name 'DesktopMcpSession' -Scope Script
+    $mutex.Dispose()
+    $reader.Dispose()
+    $writer.Dispose()
   }
 }
 
@@ -21009,11 +21464,40 @@ function Invoke-SelftestFamily-SplitMachine($Ctx) {
       $m2B = [System.IO.File]::ReadAllBytes([string]$script:StFileMap[$m2F])
       if (-not ($m2B.Length -ge 3 -and $m2B[0] -eq 0xEF -and $m2B[1] -eq 0xBB -and $m2B[2] -eq 0xBF)) { $m2NoBom += [string]$m2F }
     }
-    ST-Check 'lint (M2): all 24 aggregated source files carry a UTF-8 BOM, and the entry still passes its own pure-ASCII rule' (
-      (@($script:StSourceFiles).Count -eq 24) -and (@($m2NoBom).Count -eq 0))
+    ST-Check 'lint (M2): all 25 aggregated source files carry a UTF-8 BOM, and the entry still passes its own pure-ASCII rule' (
+      (@($script:StSourceFiles).Count -eq 25) -and (@($m2NoBom).Count -eq 0))
     if (@($m2NoBom).Count -gt 0) { Write-Output ('      missing BOM: ' + ($m2NoBom -join ',')) }
   } else {
-    ST-Skip 'lint (M2): all 24 aggregated source files carry a UTF-8 BOM, and the entry still passes its own pure-ASCII rule' 'single-file source mode (no lib/ beside the entry) - the artifact inlines every file, so there is no per-file BOM table to measure'
+    ST-Skip 'lint (M2): all 25 aggregated source files carry a UTF-8 BOM, and the entry still passes its own pure-ASCII rule' 'single-file source mode (no lib/ beside the entry) - the artifact inlines every file, so there is no per-file BOM table to measure'
+  }
+  # 2026-11-11 audit - lint (E-01): the line-ending promise, measured. Deliberately NOT a
+  # dashes banner: the A-14a partition claims banners by title fragment, and a banner this
+  # family does not declare would read as an unclaimed partition rather than as new work.
+  # 2026-11-11 audit: the entry sat at 15,604 CRLF lines in the working tree while its blob was
+  # LF, and `git status` stayed clean the whole time - the eol=lf attribute normalises the
+  # comparison, so nothing in this suite could see it. The damage lands at stitch time:
+  # install.ps1 splits on "`n" and re-joins, which keeps the CR inside every line of the
+  # delivered artifact and changes its sha256 against a baseline taken from a fresh checkout.
+  # The detector is planted once, so a scan that answers "no CR" without reading bytes fails.
+  $e01Cr = @()
+  if ("$script:StSourceMode" -ceq 'aggregate') {
+    foreach ($e01F in @($script:StSourceFiles)) {
+      $e01B = [System.IO.File]::ReadAllBytes([string]$script:StFileMap[$e01F])
+      if ([Array]::IndexOf($e01B, [byte]13) -ge 0) { $e01Cr += [string]$e01F }
+    }
+    $e01Probe = Join-Path ([System.IO.Path]::GetTempPath()) ('acu-e01-' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.ps1')
+    $e01Seen = $false
+    try {
+      [System.IO.File]::WriteAllText($e01Probe, ('one' + [char]13 + [char]10 + 'two'), (New-Object System.Text.UTF8Encoding($false)))
+      $e01Seen = ([Array]::IndexOf([System.IO.File]::ReadAllBytes($e01Probe), [byte]13) -ge 0)
+    } finally {
+      Remove-Item -LiteralPath $e01Probe -Force -ErrorAction SilentlyContinue
+    }
+    ST-Check 'lint (E-01): every aggregated source is LF-only and the detector flags a planted CRLF sample (a CRLF work tree rewrites the stitched artifact while git status stays clean)' (
+      (@($script:StSourceFiles).Count -eq 25) -and (@($e01Cr).Count -eq 0) -and $e01Seen)
+    if (@($e01Cr).Count -gt 0) { Write-Output ('      carries CR: ' + ($e01Cr -join ',')) }
+  } else {
+    ST-Skip 'lint (E-01): every aggregated source is LF-only and the detector flags a planted CRLF sample (a CRLF work tree rewrites the stitched artifact while git status stays clean)' 'single-file source mode (no lib/ beside the entry) - the delivered artifact is one file; its line endings belong to whoever built it'
   }
   # ---------- v4.4.0 (A-03): the source set is under test, not merely in use ----------
   # Planted fixtures: until the first lib/ file exists the aggregate path is unreachable in
@@ -21403,7 +21887,7 @@ function Invoke-SelftestFamily-SplitMachine($Ctx) {
   $a09PlantNote = Get-UndeclaredVarUseDiscrepancy $a09PlantParsed $a09Var $true
   ST-Check 'lint (A-09): every use of the dispatcher command variable sits in an owner that declares it, a planted borrower is named with its count while a planted owner is left alone, and the top-level exemption is itself load-bearing' (
     ($a09Undeclared -ceq '') -and ($a09PlantNote.Contains('fn:F-Borrower=uses1-undeclared')) -and
-    (-not $a09PlantNote.Contains('fn:F-Owner=')) -and ($a09NoExemption.Contains('script-uses19-without-entry-param')))
+    (-not $a09PlantNote.Contains('fn:F-Owner=')) -and ($a09NoExemption.Contains('script-uses21-without-entry-param')))
   if ($a09Undeclared -ne '') { Write-Output ('      undeclared uses: ' + $a09Undeclared) }
   $a09DYes = Get-FunctionDeclaresParameter $a09PlantParsed 'F-Owner' 'Cmd'
   $a09DNo = Get-FunctionDeclaresParameter $a09PlantParsed 'F-Borrower' 'Cmd'
@@ -21451,7 +21935,7 @@ function Invoke-SelftestFamily-SplitMachine($Ctx) {
   $a09HelperCmd = Get-VarUseCountInFunction $a07Parsed 'Invoke-ObservedMouseInput' $a09Var
   ST-Check 'unit (A-09): the declare-check keeps yes, no and absent distinguishable, the registered owners account for every use of the dispatcher variable, and each observed-input handler hands the name over at exactly two mutually exclusive sites (the counts are in the detail line, not in the name)' (
     ($a09DYes -ceq 'yes') -and ($a09DNo -ceq 'no') -and ($a09DAbsent -ceq 'absent') -and
-    ($a09OwnerGap -ceq '') -and ($a09Uses -eq 100) -and (@($script:StCmdVarUses).Count -eq 46) -and
+    ($a09OwnerGap -ceq '') -and ($a09Uses -eq 103) -and (@($script:StCmdVarUses).Count -eq 46) -and
     ($a09ObsOk) -and ($a09HelperCmd -ceq '0'))
   if ($a09OwnerGap -ne '') { Write-Output ('      use owners: ' + $a09OwnerGap) }
   Write-Output ('      A-09: uses=' + $a09Uses + ' owners=' + @($script:StCmdVarUses).Count + ' entry-declares=' + $a09EntryDeclares +
@@ -21484,7 +21968,7 @@ function Invoke-SelftestFamily-SplitMachine($Ctx) {
   #    mode-independent claims (the planted predicate, and the anchors resolving) stay executed in both.
   if ($script:StSourceMode -ceq 'aggregate') {
     ST-Check 'lint (A-11a): the selftest section no longer reads an automatic path variable, and the readers that remain are exactly the registered sections that have not moved yet' (
-      ($a11OwnerGap -ceq '') -and ($a11Total -eq 32) -and (@($script:StPathReadOwners).Count -eq 6) -and
+      ($a11OwnerGap -ceq '') -and ($a11Total -eq 33) -and (@($script:StPathReadOwners).Count -eq 6) -and
       ($a11SelfCount -ceq '0'))
     if ($a11OwnerGap -ne '') { Write-Output ('      path readers: ' + $a11OwnerGap) }
   } else {
@@ -22125,7 +22609,14 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   $self = [string]$Ctx['self']
   $src = [string]$Ctx['src']
 #   inventory and the offline-check total this version declares. These are the checks that only
-#   mean something inside a checkout, and they are the reason $script:ToolRootPath exists.
+#   use the checkout root even when the public source entry runs under src/.
+  $repoRoot = $script:ToolRootPath
+  if ($script:StSourceMode -ceq 'aggregate' -and (Split-Path -Leaf $repoRoot) -ieq 'src') {
+    $repoParent = Split-Path -Parent $repoRoot
+    if (Test-Path -LiteralPath (Join-Path $repoParent 'README.zh-CN.md') -PathType Leaf) {
+      $repoRoot = $repoParent
+    }
+  }
   # ---------- lint: version number sync across the 4 locations ----------
   # Spec section 6 wants a machine guard on the version sync list. ASCII-only
   # implementation: the two CJK-named docs are located by "the .md files that
@@ -22143,10 +22634,10 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # instead of FAIL. Inside a checkout (even with files deleted) they run as before.
   $isRepoRoot = $false
   try {
-    $tl = @(& git -C $script:ToolRootPath rev-parse --show-toplevel 2>$null)
+    $tl = @(& git -C $repoRoot rev-parse --show-toplevel 2>$null)
     if (@($tl).Count -ge 1) {
       $tlNorm = ("$($tl[0])" -replace '\\', '/').TrimEnd('/').ToLowerInvariant()
-      $prNorm = ("$script:ToolRootPath" -replace '\\', '/').TrimEnd('/').ToLowerInvariant()
+      $prNorm = ("$repoRoot" -replace '\\', '/').TrimEnd('/').ToLowerInvariant()
       if ($tlNorm -eq $prNorm) { $isRepoRoot = $true }
     }
   } catch { $isRepoRoot = $false }
@@ -22171,7 +22662,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     (@($adAll.Kept).Count -eq 1) -and (@($adAll.Dropped).Count -eq 0))
   $skipNoRepo = 'not a repository checkout - repository-level check does not apply (installed copy)'
   if ($isRepoRoot) {
-  $readmePath = Join-Path $script:ToolRootPath 'README.md'
+  $readmePath = Join-Path $repoRoot 'README.md'
   $vReadme = 'missing'
   if (Test-Path $readmePath) {
     $rl1 = Get-Content -LiteralPath $readmePath -TotalCount 1
@@ -22184,11 +22675,11 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # the version check. -Encoding UTF8 is mandatory: read as ANSI/GBK, a
   # fullwidth bracket's UTF-8 bytes swallow the following ASCII 'd' and the
   # marker regex silently misses.
-  $mdDisk = @(Get-ChildItem -LiteralPath $script:ToolRootPath -Filter '*.md' | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'README.md' })
+  $mdDisk = @(Get-ChildItem -LiteralPath $repoRoot -Filter '*.md' | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'README.md' })
   # -z, because this repo's tracked names are CJK and the quoted form is not comparable.
   $trackedMd = @(); $haveTracked = $false
   try {
-    $lsRaw = & git -C $script:ToolRootPath ls-files -z '*.md' 2>$null
+    $lsRaw = & git -C $repoRoot ls-files -z '*.md' 2>$null
     if ($LASTEXITCODE -eq 0) {
       $haveTracked = $true
       $trackedMd = @(($lsRaw -join ([string][char]0)) -split [char]0 | ForEach-Object { "$_".Trim() } | Where-Object { "$_" -ne '' })
@@ -22198,7 +22689,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   if (@($authSet.Dropped).Count -gt 0) {
     Write-Output ('      authority docs: ignored untracked (not part of the authority surface): ' + (@($authSet.Dropped) -join ' '))
   }
-  $mds = @(Get-ChildItem -LiteralPath $script:ToolRootPath -Filter '*.md' | Where-Object {
+  $mds = @(Get-ChildItem -LiteralPath $repoRoot -Filter '*.md' | Where-Object {
     (@($authSet.Kept) -contains $_.Name) -and ((Get-Content -LiteralPath $_.FullName -TotalCount 1 -Encoding UTF8) -match 'desktop\.ps1')
   })
   # v4.5.5 (OSS-03): the public open-source layout deliberately ships neither authority doc.
@@ -22209,10 +22700,10 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   $ilogName = "$([char]0x8FED)$([char]0x4EE3)$([char]0x65E5)$([char]0x5FD7).md"
   $pubReadmeH1 = ''
   if (Test-Path -LiteralPath $readmePath) { $pubReadmeH1 = [string](Get-Content -LiteralPath $readmePath -TotalCount 1) }
-  $isPublicLayout = ((Test-Path -LiteralPath (Join-Path $script:ToolRootPath 'src/desktop.ps1')) -and
+  $isPublicLayout = ((Test-Path -LiteralPath (Join-Path $repoRoot 'src/desktop.ps1')) -and
     ($pubReadmeH1 -match 'Open Source Edition') -and
-    (-not (Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ovName))) -and
-    (-not (Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ilogName))))
+    (-not (Test-Path -LiteralPath (Join-Path $repoRoot $ovName))) -and
+    (-not (Test-Path -LiteralPath (Join-Path $repoRoot $ilogName))))
   $skipPublicAuth = 'public open-source layout: the internal authority docs (overview + iteration log) are deliberately not shipped - their version pins are carried by the README H1s and the CHANGELOG top entry in this layout'
   if ($isPublicLayout) {
     ST-Skip 'version: exactly two content-marked authority docs (first line mentions desktop.ps1)' $skipPublicAuth
@@ -22226,7 +22717,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     ST-Skip 'version: named authority docs exist (overview + iteration log)' $skipPublicAuth
   } else {
     ST-Check 'version: named authority docs exist (overview + iteration log)' (
-      (Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ovName)) -and (Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ilogName)))
+      (Test-Path -LiteralPath (Join-Path $repoRoot $ovName)) -and (Test-Path -LiteralPath (Join-Path $repoRoot $ilogName)))
   }
   $mdOk = ($mds.Count -eq 2)
   foreach ($m in $mds) {
@@ -22365,7 +22856,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     # (there is no overview doc), and the assertion stays real: each edition must carry the
     # number and both must equal git ls-files ($tfDoc=-2 marks a disagreement between editions).
     foreach ($rn in @('README.md', 'README.zh-CN.md')) {
-      foreach ($l in @(Get-Content -LiteralPath (Join-Path $script:ToolRootPath $rn) -Encoding UTF8)) {
+      foreach ($l in @(Get-Content -LiteralPath (Join-Path $repoRoot $rn) -Encoding UTF8)) {
         if ("$l" -match 'tracked=(\d+)') {
           $rn2 = [int]$Matches[1]
           if ($tfDoc -eq -1) { $tfDoc = $rn2 } elseif ($tfDoc -ne $rn2) { $tfDoc = -2 }
@@ -22382,7 +22873,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     }
   }
   $tfReal = 0
-  try { $tfReal = @((& git -C $script:ToolRootPath ls-files 2>$null) | Where-Object { "$_" -ne '' }).Count } catch { $tfReal = 0 }
+  try { $tfReal = @((& git -C $repoRoot ls-files 2>$null) | Where-Object { "$_" -ne '' }).Count } catch { $tfReal = 0 }
   ST-Check 'lint: the overview states the tracked-file count and it equals git ls-files (no stale inventory)' (
     ($tfDoc -gt 0) -and ($tfReal -gt 0) -and ($tfDoc -eq $tfReal))
   Write-Output ("      tracked files: doc=$tfDoc git=$tfReal")
@@ -22394,17 +22885,17 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # as "nothing wrong". The two views must now agree, and every missing name is printed.
   $tfOnDisk = @()
   try {
-    $tfRaw = & git -C $script:ToolRootPath ls-files -z 2>$null
+    $tfRaw = & git -C $repoRoot ls-files -z 2>$null
     if ($LASTEXITCODE -eq 0) {
       $tfOnDisk = @((($tfRaw -join ([string][char]0)) -split [char]0 | ForEach-Object { "$_".Trim() } | Where-Object { "$_" -ne '' }))
     }
   } catch { $tfOnDisk = @() }
-  $tfMissing = @($tfOnDisk | Where-Object { -not (Test-Path -LiteralPath (Join-Path $script:ToolRootPath "$_")) })
+  $tfMissing = @($tfOnDisk | Where-Object { -not (Test-Path -LiteralPath (Join-Path $repoRoot "$_")) })
   # The predicate gets a planted absent name, because a check that passes by measuring an
   # empty set is exactly the failure mode being fixed here.
   $tfPlantCaught = 0
   foreach ($tfName in @('DTX-no-such-tracked-file-ZQX.md')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $script:ToolRootPath "$tfName"))) { $tfPlantCaught++ }
+    if (-not (Test-Path -LiteralPath (Join-Path $repoRoot "$tfName"))) { $tfPlantCaught++ }
   }
   ST-Check 'lint: every name tracked in the index exists on disk (an unstaged deletion cannot read as "nothing wrong")' (
     (@($tfOnDisk).Count -gt 0) -and (@($tfMissing).Count -eq 0))
@@ -22427,7 +22918,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # pass by reading an empty set (pit: a zero-hit assertion needs a planted sample that hits 1).
   $ocTotalSeen = -1
   $ocOvName = "$([char]0x9879)$([char]0x76EE)$([char]0x603B)$([char]0x89C8).md"
-  $ocOvPath = Join-Path $script:ToolRootPath $ocOvName
+  $ocOvPath = Join-Path $repoRoot $ocOvName
   $ocPat = '^> .*' + [string]::Join('', @([char]0x79BB, [char]0x7EBF, [char]0x5224, [char]0x636E)) + ' \*\*([0-9]+) ' + [string]([char]0x6761)
   $ocHave = Test-Path -LiteralPath $ocOvPath
   if ($ocHave) {
@@ -22461,7 +22952,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     }
     return -1
   }
-  $ocCtPath = Join-Path $script:ToolRootPath 'CHECK-TOTAL.txt'
+  $ocCtPath = Join-Path $repoRoot 'CHECK-TOTAL.txt'
   $ocCtTotal = & $ocParse $ocCtPath
   ST-Check 'lint (F-01b): CHECK-TOTAL.txt exists and its offline= equals DeclaredCheckTotal (missing, malformed or mismatched is RED - no SKIP fallback)' (
     ($ocCtTotal -gt 0) -and ($ocCtTotal -eq [int]$script:DeclaredCheckTotal))
@@ -22477,7 +22968,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
     ST-Check 'unit (F-01b): the count-file parser returns the declaration and -1 for malformed and missing (a zero-hit scan cannot pass)' (
       ($ocP1 -eq 42) -and ($ocP2 -eq -1) -and ($ocP3 -eq -1))
   } finally {
-    foreach ($ocP in @($ocTmp + '-ok.txt', $ocTmp + '-bad.txt')) { try { if (Test-Path -LiteralPath $ocP) { Remove-Item -LiteralPath $ocP -Force } } catch { } }
+    foreach ($ocP in @($ocTmp + '-ok.txt', $ocTmp + '-bad.txt')) { try { if (Test-Path -LiteralPath $ocP) { Remove-Item -LiteralPath $ocP -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> } }
   }
   # The published docs carry the same number in prose (README badge + "current N checks"). Where
   # those files exist, every such declaration must equal the same source. Internal trees do not
@@ -22499,14 +22990,14 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   }
   $ocPubName = 'README.zh-CN.md'
   $ocPubDocs = @('README.md', $ocPubName, 'CHANGELOG.md')
-  $ocPubHere = Test-Path -LiteralPath (Join-Path $script:ToolRootPath $ocPubName)
+  $ocPubHere = Test-Path -LiteralPath (Join-Path $repoRoot $ocPubName)
   if ($ocPubHere) {
     $ocDocHits = 0
     $ocDocBad = New-Object System.Collections.ArrayList
     $ocCurrent = ([string][char]0x5F53) + ([string][char]0x524D)
     $ocTiao = [string][char]0x6761
     foreach ($ocDoc in $ocPubDocs) {
-      $ocDocPath = Join-Path $script:ToolRootPath $ocDoc
+      $ocDocPath = Join-Path $repoRoot $ocDoc
       if (-not (Test-Path -LiteralPath $ocDocPath)) { continue }
       $ocLines = @(Get-Content -LiteralPath $ocDocPath -Encoding UTF8)
       if ($ocDoc -eq 'CHANGELOG.md') { $ocLines = & $ocTopNewest $ocLines }
@@ -22545,7 +23036,7 @@ function Invoke-SelftestFamily-RepoContract($Ctx) {
   # dir first, then lib/ beside it); these candidates answer "where does the SHIPPED data live in
   # THIS checkout", which is a repo-layout question, not a runtime one.
   $uqPath = ''
-  foreach ($uqCand in @((Join-Path $script:ToolRootPath 'lib/quirks.json'), (Join-Path $script:ToolRootPath 'src/lib/quirks.json'))) {
+  foreach ($uqCand in @((Join-Path $repoRoot 'lib/quirks.json'), (Join-Path $repoRoot 'src/lib/quirks.json'))) {
     if (Test-Path -LiteralPath $uqCand -PathType Leaf) { $uqPath = $uqCand; break }
   }
   $uqText = ''
@@ -24232,7 +24723,7 @@ function Invoke-SelftestFamily-CaptureOcr($Ctx) {
     $script:pt4Region = [pscustomobject]@{ X = 10; Y = 20; W = 1200; H = 900; Win = $pt4Win }
     $script:pt4ProbeCalls = 0
     $pt4JsonText = @((Invoke-Handler-read-text 'read-text' @('fixture', '--filter', 'needle', '--max-lines', '1'))) -join "`n"
-    $pt4JsonObj = $null; try { $pt4JsonObj = $pt4JsonText | ConvertFrom-Json } catch { }
+    $pt4JsonObj = $null; try { $pt4JsonObj = $pt4JsonText | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
     $pt4JsonKeys = if ($null -ne $pt4JsonObj) { (@($pt4JsonObj.PSObject.Properties.Name | Sort-Object) -join ',') } else { '' }
     $pt4JsonWant = Get-JsonContractKeySet 'read'
     ST-Check 'contract (PT-4): read-text JSON retains its exact published envelope and one filtered line; UIA hints remain text-only and are not probed on JSON' (
@@ -24383,7 +24874,7 @@ function Invoke-SelftestFamily-CaptureOcr($Ctx) {
     try { [void](Import-PtProfile $ptDir 'pt-anchor') } catch { $ptWhyFolder = $_.Exception.Message }
     try { [void](Import-PtProfile $ptBadP 'pt-anchor') } catch { $ptWhyJson = $_.Exception.Message }
     try { [void](Import-PtProfile $ptVerP 'pt-anchor') } catch { $ptWhyVer = $_.Exception.Message }
-    try { $ptLoaded = Import-PtProfile $ptGoodP 'pt-anchor' } catch { }
+    try { $ptLoaded = Import-PtProfile $ptGoodP 'pt-anchor' } catch { <# measured probe: a failure lands in the check below #> }
     ST-Check 'unit (D-1): Import-PtProfile refuses a missing file, an empty file, a folder, bad JSON and an unusable shape by name, and loads a good one' (
       ($ptWhyMissing -like '*profile not found*') -and ($ptWhyEmpty -like '*profile file is empty*') -and
       ($ptWhyFolder -like '*profile is a folder*') -and ($ptWhyJson -like '*not valid JSON*') -and
@@ -24476,8 +24967,8 @@ function Invoke-SelftestFamily-CaptureOcr($Ctx) {
     $ptA1 = & $ptRun ('-NoProfile -ExecutionPolicy Bypass -File "' + $self + '" pt-profile --file "' + $ptPngA + '" --save "' + $ptProfPath + '"') 'profile.txt'
     $ptProfObj = $null
     $ptProfObj2 = $null
-    try { $ptProfObj = Import-PtProfile $ptProfPath 'pt-anchor' } catch { }
-    try { $ptProfObj2 = Import-PtProfile $ptProfPath 'pt-anchor' } catch { }
+    try { $ptProfObj = Import-PtProfile $ptProfPath 'pt-anchor' } catch { <# measured probe: a failure lands in the check below #> }
+    try { $ptProfObj2 = Import-PtProfile $ptProfPath 'pt-anchor' } catch { <# measured probe: a failure lands in the check below #> }
     $ptJsonA = ''
     $ptJsonB = ''
     if ($null -ne $ptProfObj) { $ptJsonA = ($ptProfObj | ConvertTo-Json -Depth 6 -Compress) }
@@ -24750,7 +25241,7 @@ function Invoke-SelftestFamily-CaptureOcr($Ctx) {
       $script:Json = $true
       $pcLj = & $pcCall @($pcProfP, '--list')
       $pcLjO = $null
-      try { $pcLjO = $pcLj.Txt | ConvertFrom-Json } catch { }
+      try { $pcLjO = $pcLj.Txt | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
       ST-Check 'unit (B-1): --list --json carries the real index/label/basis per anchor (the numbering a caller types is the numbering this prints)' (
         ($null -ne $pcLjO) -and ($pcLjO.list -eq $true) -and (@(@($pcLjO.anchors)).Count -eq 3) -and
         (@(@($pcLjO.anchors))[0].index -eq 1) -and (@(@($pcLjO.anchors))[2].index -eq 3) -and
@@ -25305,7 +25796,7 @@ Write-Output ('rendered 5 surfaces')
     # child's stderr after its stdout, and INC-03 kept the caller-identity warning on stderr, so
     # the last non-empty line of every healthy run is that warning - taking Last-1 parsed the
     # warning and reported the leg 'unparseable' forever (b-wip-r1, 2026-10-30).
-    try { $pcJO = ($pcC7.Txt -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json } catch { }
+    try { $pcJO = ($pcC7.Txt -split "`n" | Where-Object { $_.TrimStart().StartsWith('{') } | Select-Object -Last 1) | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
     $pcJdx = 999.0
     $pcJdy = 999.0
     $pcJsx = -1.0
@@ -25358,7 +25849,7 @@ Write-Output ('rendered 5 surfaces')
     # contexts point the finger at the read, different bytes at the render.
     if ($pcLegRed) {
       $pcKeep = Join-Path ([System.IO.Path]::GetTempPath()) ('st_ptcalimg-kept-' + [guid]::NewGuid().ToString('N'))
-      try { Move-Item -LiteralPath $pcImgDir -Destination $pcKeep -Force; Write-Output ('      B-1 fixture images kept for inspection: ' + $pcKeep) } catch { }
+      try { Move-Item -LiteralPath $pcImgDir -Destination $pcKeep -Force; Write-Output ('      B-1 fixture images kept for inspection: ' + $pcKeep) } catch { <# best-effort: the path is already gone or momentarily locked #> }
     } else {
       Remove-Item -LiteralPath $pcImgDir -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -26069,12 +26560,12 @@ function Invoke-SelftestFamily-FlagsGrammar($Ctx) {
   # why this gate (and the three older scans) must be scoped to the dispatcher, and why the difference
   # is asserted rather than a number being trusted. D-5 (v4.6.13) moved 96/99/110 to 97/100/111;
   # v4.7.0 (B-1) moves them to 98/101/112 for the pt-calibrate case.
-  $a15Gap = Get-CaseShapeGap $j5SelfParsed $srcLines 'Invoke-DesktopCommand' @('selftest', 'script', 'replay') 100 103
+  $a15Gap = Get-CaseShapeGap $j5SelfParsed $srcLines 'Invoke-DesktopCommand' @('selftest', 'script', 'replay') 101 104
   $a15Unscoped = 0
   foreach ($a15l in $srcLines) { if ([regex]::IsMatch([string]$a15l, '^    ''[a-z0-9-]+'' \{$')) { $a15Unscoped = $a15Unscoped + 1 } }
-  ST-Check 'lint (A-15): every case the switch really has begins on a line the case scans can see (AST clauses = strict-shape cases + the three registered single-line cases), the three existing counts agree on 100 and 103, and the unscoped count is larger, so the scope is what is being measured' (
-    ($a15Gap -ceq '') -and ($d1CaseStarts.Count -eq 100) -and ($hCaseStarts.Count -eq 100) -and
-    ($gaCasesCount -eq 103) -and ($a15Unscoped -gt 100))
+  ST-Check 'lint (A-15): every case the switch really has begins on a line the case scans can see (AST clauses = strict-shape cases + the three registered single-line cases), the three existing counts agree on 101 and 104, and the unscoped count is larger, so the scope is what is being measured' (
+    ($a15Gap -ceq '') -and ($d1CaseStarts.Count -eq 101) -and ($hCaseStarts.Count -eq 101) -and
+    ($gaCasesCount -eq 104) -and ($a15Unscoped -gt 101))
   Write-Output ('      A-15 case shape: gap=[' + $a15Gap + '] flag-scan=' + $d1CaseStarts.Count + ' help-index=' + $hCaseStarts.Count +
     ' f-00-a=' + $gaCasesCount + ' unscoped-file-wide=' + $a15Unscoped)
   # the teeth: every note this predicate can emit is planted, on text - not on the tree. The clean
@@ -26141,7 +26632,7 @@ function Invoke-SelftestFamily-FlagsGrammar($Ctx) {
     if (([string]$a15bf.Name).StartsWith('Invoke-Handler-')) { $a15bHandlers = $a15bHandlers + 1 }
   }
   ST-Check 'lint (A-15b): every dispatcher case is an allowed inline case, a plain handler stub, a flag stub or a registered unwrapped body; each stub names its own handler and passes the literal command name and $Rest; the [ref] protocol is complete on both sides; and the unwrapped count equals the registered number' (
-    ($a15bGap -ceq '') -and (@($script:StHandlerInlineCases).Count -eq 3) -and (@($script:StHandlerFlagCases).Count -eq 4))
+    ($a15bGap -ceq '') -and (@($script:StHandlerInlineCases).Count -eq 4) -and (@($script:StHandlerFlagCases).Count -eq 4))
   Write-Output ('      A-15b stubs: gap=[' + $a15bGap + '] handlers=' + $a15bHandlers + ' inline=' + @($script:StHandlerInlineCases).Count +
     ' flag=' + @($script:StHandlerFlagCases).Count + ' unwrapped-want=' + [int]$script:StHandlerUnwrapped)
   # every note the predicate can emit, planted on text. The expectations are literal strings because a
@@ -26365,7 +26856,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
   # ONE quoted argument with spaces, logged verbatim in actions.log 2026-10-10 00:48 UTC -
   # must be CONSUMED and canonicalised, never degraded to the auto region.
   $v6EcSpace = $null
-  try { $v6EcSpace = Split-Target @('1658', '1087', '--expect-change', '1600 1050 700 200', '--to', 'Win') } catch { }
+  try { $v6EcSpace = Split-Target @('1658', '1087', '--expect-change', '1600 1050 700 200', '--to', 'Win') } catch { <# negative leg: the throw is the assertion #> }
   ST-Check 'unit: a space-separated --expect-change rect is consumed and canonicalised, never degraded to auto' (
     ($null -ne $v6EcSpace) -and $v6EcSpace.ExpectChange -ceq '1600,1050,700,200' -and $v6EcSpace.Sel -ceq 'Win' -and
     (@($v6EcSpace.Words) -join ' ') -ceq '1658 1087')
@@ -26386,7 +26877,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
   # --expect-region, which document the SAME convention, accept it. Width and height stay
   # unsigned: a negative extent has no meaning the tool could honour.
   $v6EcNeg = $null
-  try { $v6EcNeg = Split-Target @('10', '20', '--expect-change', '-100,0,50,50', '--to', 'Win') } catch { }
+  try { $v6EcNeg = Split-Target @('10', '20', '--expect-change', '-100,0,50,50', '--to', 'Win') } catch { <# negative leg: the throw is the assertion #> }
   ST-Check 'unit: a negative --expect-change rect is consumed, not refused (left monitor)' (
     ($null -ne $v6EcNeg) -and $v6EcNeg.ExpectChange -ceq '-100,0,50,50' -and $v6EcNeg.Sel -ceq 'Win' -and (@($v6EcNeg.Words) -join ' ') -ceq '10 20')
   $v6NegReg = Get-ExpectChangeRegion @{ ExpectChange = '-100,20,50,60' } $null
@@ -28599,7 +29090,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
       $d2Ng.Contains('kind=tile without its grid'))
   } finally {
     if ($null -ne $d2Src) { $d2Src.Dispose() }
-    try { if (Test-Path -LiteralPath $d2Root) { Remove-Item -LiteralPath $d2Root -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $d2Root) { Remove-Item -LiteralPath $d2Root -Recurse -Force } } catch { <# best-effort: the resource is already released #> }
   }
 
   # ---------- D-4 (v4.6.13): grid denoise - planned geometry, three styles, text boxes kept clear ----------
@@ -28816,7 +29307,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     } catch { $d4OcrErr = "$($_.Exception.Message)" } finally {
       if ($null -ne $d4Fgrid) { $d4Fgrid.Dispose() }
       if ($null -ne $d4Fbmp) { $d4Fbmp.Dispose() }
-      try { if (Test-Path -LiteralPath $d4Fdir) { Remove-Item -LiteralPath $d4Fdir -Recurse -Force } } catch { }
+      try { if (Test-Path -LiteralPath $d4Fdir) { Remove-Item -LiteralPath $d4Fdir -Recurse -Force } } catch { <# best-effort: the resource is already released #> }
     }
     if ($d4OcrErr) {
       ST-SkipRegion 'grid-avoid' ("the grid-avoid OCR leg could not run on this machine: " + $d4OcrErr)
@@ -28887,7 +29378,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
       Write-Output ('      D-4 e2e positive: exit=' + $d4Ok.Exit + ' map=[grid]=' + ($d4OkMap -match '(?m)^grid=50\r?$') + ' out=[' + $d4Ok.Txt + ']')
     }
   } finally {
-    try { if (Test-Path -LiteralPath $d4CliDir) { Remove-Item -LiteralPath $d4CliDir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $d4CliDir) { Remove-Item -LiteralPath $d4CliDir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
   # ---------- v4.8.0 (B-3): the grid note MEASURES this point's distance to the grid ----------
   # D-6 made every point on a gridded image carry the same "may sit on a line" sentence - the noise
@@ -29015,7 +29506,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
       ($b3DryEcho.Contains('ON or beside a grid line')) -and
       ($b3DryEcho.Contains('dry run') -or $b3DryEcho.Contains('[dry run]')))
   } finally {
-    try { if (Test-Path -LiteralPath $b3Dir) { Remove-Item -LiteralPath $b3Dir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $b3Dir) { Remove-Item -LiteralPath $b3Dir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
   # ---------- v4.8.0 (C): the capture quality gate judges the 1:1 frame, and the re-capture loop is bounded ----------
   # The owner's two decisions live here: the gate NEVER runs unless --min-ink names a threshold
@@ -29240,7 +29731,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     if ($cqQFlagSites -ne 2) { Write-Output ('      C quality-flag consumer sites: ' + $cqQFlagSites + ' (want 2)') }
     }
   } finally {
-    try { if (Test-Path -LiteralPath $cqDir) { Remove-Item -LiteralPath $cqDir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $cqDir) { Remove-Item -LiteralPath $cqDir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
   # ---------- D-5 (v4.6.13): cluster-color - the palette an image file really holds ----------
   # The blueprint's two criteria are the FIRST check below (a three-block fixture: cluster
@@ -29575,7 +30066,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
       }
     }
   } finally {
-    try { if (Test-Path -LiteralPath $d5Dir) { Remove-Item -LiteralPath $d5Dir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $d5Dir) { Remove-Item -LiteralPath $d5Dir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
     $d5Residual = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'dtx-d5-*' -Force -ErrorAction SilentlyContinue).Count
     if ($d5Residual -gt 0) { Write-Output ('      D-5 cleanup: ' + $d5Residual + ' temp dir(s) left behind') }
   }
@@ -29732,7 +30223,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     }
     Write-Output ('      D-1 sidecar pairs: ' + ($d1Pairs -join ' / '))
   } finally {
-    try { if (Test-Path -LiteralPath $d1Dir) { Remove-Item -LiteralPath $d1Dir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $d1Dir) { Remove-Item -LiteralPath $d1Dir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
 
   # X-07 (v4.9.1): the VISIBILITY CONTRACT. Screen-edge clipping is a first-class answer,
@@ -29873,7 +30364,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     } else {
       $x7JsonObj = $null
       $x7JsonLine = @([string]$x7ReadRun.Txt -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('{') }) | Select-Object -Last 1
-      try { $x7JsonObj = [string]$x7JsonLine | ConvertFrom-Json } catch { }
+      try { $x7JsonObj = [string]$x7JsonLine | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
       ST-Check 'e2e (X-07): read-text --json on a clipped region reports schemaVersion 4 with clipped=true, visibleRect.w=150 at the visible edge and offscreenPx.left=50' (
         ($x7ReadRun.Exit -eq 0) -and ($null -ne $x7JsonObj) -and
         ([int]$x7JsonObj.schemaVersion -eq 4) -and ([bool]$x7JsonObj.clipped) -and
@@ -29887,7 +30378,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     Write-Output ('      X-07 visibility: virtual screen=(' + $x7VX + ',' + $x7VY + ') ' + $x7VW + 'x' + $x7VH +
       ' half-clip visible=' + $x7VisHalf.CW + 'x' + $x7VisHalf.CH + ' edges=' + $x7VisHalf.Edges)
   } finally {
-    try { if (Test-Path -LiteralPath $x7Dir) { Remove-Item -LiteralPath $x7Dir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $x7Dir) { Remove-Item -LiteralPath $x7Dir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
 }
 
@@ -30400,6 +30891,62 @@ function Invoke-SelftestFamily-DocsContract($Ctx) {
   $hLines = $Ctx['hLines']
   $src = [string]$Ctx['src']
 
+  $agentTools = @{}
+  foreach ($tool in @(Get-DesktopMcpTools)) { $agentTools[$tool.name] = $tool }
+  $agentState = @{ Latest = $null }
+  $wrongFrame = Invoke-DesktopMcpTool $agentState $agentTools 'click' ([pscustomobject]@{ observation_id = 'missing'; x = 0; y = 0 }) $null
+  $wrongFrameReceipt = $wrongFrame.content[0].text | ConvertFrom-Json
+  ST-Check 'unit (agent-mcp): act without a current observation is refused before input locking' (
+    $wrongFrame.isError -and $wrongFrameReceipt.status -eq 'no_input_sent' -and $wrongFrameReceipt.error -like 'Observation is stale*')
+  $unknownFlag = Invoke-DesktopMcpTool $agentState $agentTools 'observe' ([pscustomobject]@{ hwnd = '1'; force = $true }) $null
+  $unknownFlagReceipt = $unknownFlag.content[0].text | ConvertFrom-Json
+  ST-Check 'unit (agent-mcp): undeclared arguments are refused before reading or activating windows' (
+    $unknownFlag.isError -and $unknownFlagReceipt.status -eq 'no_input_sent' -and $unknownFlagReceipt.error -eq 'Unknown argument: force.')
+  $agentJsonOptions = Get-DesktopMcpJsonOptions
+  $isoString = '2031-02-03T04:05:06.789Z'
+  $agentWire = '{"id":"' + $isoString + '","params":{"arguments":{"text":"' + $isoString + '"}}}'
+  $agentMessage = ConvertFrom-Json -InputObject $agentWire @agentJsonOptions
+  if ($PSVersionTable.PSVersion.Major -le 5 -or $agentJsonOptions.ContainsKey('DateKind')) {
+    ST-Check 'unit (agent-mcp): ISO strings in request ids and literal input survive JSON decoding' (
+      $agentMessage.id -is [string] -and $agentMessage.id -ceq $isoString -and
+      $agentMessage.params.arguments.text -is [string] -and $agentMessage.params.arguments.text -ceq $isoString)
+  } else {
+    ST-Skip 'unit (agent-mcp): ISO strings in request ids and literal input survive JSON decoding' 'this PowerShell 7 build does not expose ConvertFrom-Json -DateKind'
+  }
+  $staleControl = Invoke-DesktopMcpTool $agentState $agentTools 'click_control' ([pscustomobject]@{ observation_id = 'missing'; name = 'Open' }) $null
+  $staleControlReceipt = $staleControl.content[0].text | ConvertFrom-Json
+  ST-Check 'unit (agent-mcp): named click also requires a current observation before input locking' (
+    $staleControl.isError -and $staleControlReceipt.status -eq 'no_input_sent' -and $staleControlReceipt.error -like 'Observation is stale*')
+  $frameBounds = @{ W = 200; H = 100 }
+  $cornerRegion = Get-DesktopMcpPointRegion $frameBounds 199 0
+  ST-Check 'unit (agent-mcp): the click region includes its point and clamps to the source window' (
+    (Test-DesktopMcpRegion $frameBounds $cornerRegion) -and $cornerRegion.X -eq 135 -and $cornerRegion.Y -eq 0 -and $cornerRegion.W -eq 65 -and $cornerRegion.H -eq 65 -and
+    -not (Test-DesktopMcpRegion $frameBounds @{ X = -1; Y = 0; W = 1; H = 1 }))
+  $regionBitmap = New-Object Drawing.Bitmap(200, 100)
+  try {
+    $originalPixels = Get-ContentPixelDigest $regionBitmap $cornerRegion
+    $regionBitmap.SetPixel(10, 10, [Drawing.Color]::Orange)
+    $unrelatedPixels = Get-ContentPixelDigest $regionBitmap $cornerRegion
+    $regionBitmap.SetPixel(199, 0, [Drawing.Color]::Orange)
+    $targetPixels = Get-ContentPixelDigest $regionBitmap $cornerRegion
+    ST-Check 'unit (agent-mcp): unrelated pixels preserve the click digest and a changed target pixel invalidates it' (
+      $originalPixels -ceq $unrelatedPixels -and $originalPixels -cne $targetPixels)
+  } finally { $regionBitmap.Dispose() }
+  $controlRect = @{ X = 18; Y = 20; W = 48; H = 14 }
+  $activeControl = @{ name = 'Open'; enabled = $true; visible = $true; window_rect = $controlRect }
+  $inactiveControl = @{ name = 'Open'; enabled = $false; visible = $true; window_rect = $controlRect }
+  $bothControls = Format-DesktopMcpControlMatches 'uia' @($activeControl, $activeControl) 'searched'
+  $oneActive = Format-DesktopMcpControlMatches 'uia' @($inactiveControl, $activeControl) 'searched'
+  ST-Check 'unit (agent-mcp): duplicate visible controls are ambiguous and a disabled control cannot be selected' (
+    $bothControls.status -ceq 'ambiguous' -and $bothControls.targetable_count -eq 2 -and
+    $oneActive.status -ceq 'unique' -and $oneActive.matches[0].enabled -eq $true -and $oneActive.match_count -eq 2)
+  $ocrControl = @{ name = 'Open'; enabled = $null; visible = $true; window_rect = $controlRect }
+  $ocrMatch = Format-DesktopMcpControlMatches 'ocr' @($ocrControl) 'searched'
+  $uiaFailure = Format-DesktopMcpControlMatches 'uia' @() 'unavailable'
+  ST-Check 'unit (agent-mcp): OCR exposes unknown enabled state and a provider failure is distinct from a no-match verdict' (
+    $ocrMatch.status -ceq 'unique' -and $null -eq $ocrMatch.matches[0].enabled -and
+    $uiaFailure.status -ceq 'unavailable')
+
   # ---------- unit: v1.5.7 help <command> - the page gets an index ----------
   $hNames = Get-HelpCommandNames $hLines
   ST-Check 'unit: the help index sees the commands (>= 55 entries, scan is not vacuous)' (@($hNames).Count -ge 55)
@@ -30535,7 +31082,7 @@ function Invoke-SelftestFamily-DocsContract($Ctx) {
   # screen - ...` is a section heading, but the index read it as a command called 'Taking' and
   # `help Taking` answered. Both directions are compared here, and the predicate is fed planted
   # copies first - a comparison whose failure mode is "silently agrees" is not evidence.
-  $capMeta = @('script', 'replay', 'selftest')
+  $capMeta = @('script', 'replay', 'selftest', 'agent-mcp')
   $capNames = @()
   foreach ($cg in @(Get-HashKeys $script:StHandlerGroups | Sort-Object)) {
     foreach ($cn in @($script:StHandlerGroups[$cg])) { $capNames += [string]$cn }
@@ -31818,7 +32365,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
       $dumpEmpty.Contains('lines=0') -and $dumpEmpty.Contains('produced no output') -and
       (Test-Path -LiteralPath $dumpEmptyFile) -and -not $dumpBom)
   } finally {
-    try { Remove-Item -Recurse -Force $dumpDir } catch { }
+    try { Remove-Item -Recurse -Force $dumpDir } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
 
   # ---------- v3.0.0 S-2: --json must never be accepted and ignored ----------------------
@@ -32251,8 +32798,8 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
     $m9TextLeg.ran -and $m9TextLeg.code -eq 1 -and @($m9TextOut).Count -eq 1 -and
     ([string]$m9TextOut[0]).StartsWith('ERROR: ') -and $m9SameMsg -and
     (-not ([string]$m9TextLeg.out).Contains('"schemaVersion"')))
-  try { if (Test-Path -LiteralPath $xImg) { Remove-Item -LiteralPath $xImg -Force } } catch { }
-  try { if (Test-Path -LiteralPath ($xImg + '.map.txt')) { Remove-Item -LiteralPath ($xImg + '.map.txt') -Force } } catch { }
+  try { if (Test-Path -LiteralPath $xImg) { Remove-Item -LiteralPath $xImg -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
+  try { if (Test-Path -LiteralPath ($xImg + '.map.txt')) { Remove-Item -LiteralPath ($xImg + '.map.txt') -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   # G-23: whole-stream evidence, taken BEFORE any head is cut. Deliberately not a banner rule line: the
   # family census enumerates every banner and would report this section as a banner claimed by nobody.
   # The two shapes are planted here so the gate owns the counterexample the monitor measured by hand: both
@@ -32350,7 +32897,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
   if ($g23OwnedCreated -and $g23OwnedPathOk -and ([System.IO.Path]::GetDirectoryName($g23OwnedFull).TrimEnd('\') -ieq $g23EvidenceFull)) {
     foreach ($g23f in @(Get-ChildItem -LiteralPath $g23OwnedFull -Filter 'json-probe-plant-*' -File -ErrorAction SilentlyContinue)) {
       if ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($g23f.FullName)).TrimEnd('\') -ieq $g23OwnedFull) {
-        try { Remove-Item -LiteralPath $g23f.FullName -Force; $g23Removed++ } catch { }
+        try { Remove-Item -LiteralPath $g23f.FullName -Force; $g23Removed++ } catch { <# best-effort: the path is already gone or momentarily locked #> }
       }
     }
   }
@@ -32361,7 +32908,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
   if (Test-Path -LiteralPath $g23OwnedFull -PathType Container) {
     $g23OwnedLeft = @(Get-ChildItem -LiteralPath $g23OwnedFull -Force -ErrorAction SilentlyContinue).Count
     if ($g23OwnedLeft -eq 0) {
-      try { Remove-Item -LiteralPath $g23OwnedFull -Force } catch { }
+      try { Remove-Item -LiteralPath $g23OwnedFull -Force } catch { <# best-effort: the path is already gone or momentarily locked #> }
       $g23OwnedDirState = $(if (Test-Path -LiteralPath $g23OwnedFull) { 'still-there' } else { 'gone' })
     } else { $g23OwnedDirState = 'kept-with-' + $g23OwnedLeft + '-files' }
   }
@@ -32373,7 +32920,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
   $g23ForeignClean = $false
   if ($g23ForeignPreserved -and ($g23ForeignParent -ieq $g23EvidenceFull) -and
       ([System.IO.Path]::GetFileName($g23ForeignFull) -match '^json-probe-plant-foreign-[0-9a-f]{32}\.txt$')) {
-    try { Remove-Item -LiteralPath $g23ForeignFull -Force; $g23ForeignClean = -not (Test-Path -LiteralPath $g23ForeignFull) } catch { }
+    try { Remove-Item -LiteralPath $g23ForeignFull -Force; $g23ForeignClean = -not (Test-Path -LiteralPath $g23ForeignFull) } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
   Write-Output ('      G-23 trigger: parsed-clean=' + ($null -ne $g23CleanObj) + ' wrote-on-clean=' + $g23bWrote +
     ' files-on-clean=' + $g23bFiles + ' wrote-on-unparseable=' + $g23dWrote + ' files-on-unparseable=' + $g23dFiles +
@@ -32753,7 +33300,7 @@ function Invoke-SelftestFamily-AuditOutput($Ctx) {
         ($b2ChildBad.code -eq 1) -and $b2ChildBad.out.Contains('--scope must be current|day|all'))
     }
   } finally {
-    try { if (Test-Path -LiteralPath $b2LogDir) { Remove-Item -LiteralPath $b2LogDir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $b2LogDir) { Remove-Item -LiteralPath $b2LogDir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
 
   # PT-6: use the real entry point with harmless sleep-only step files. Capture the
@@ -33036,7 +33583,7 @@ function Invoke-SelftestFamily-ExpectFamily($Ctx) {
   # the --needle lesson - the assertions must be able to tell "parsed" from
   # "ignored", not merely "the command still ran".
   $vtOn = $null
-  try { $vtOn = Split-Target @('--to', 'Notepad', '--needle', '--DTX-VERIFY', '--verify', '--verify-timeout', '9') } catch { }
+  try { $vtOn = Split-Target @('--to', 'Notepad', '--needle', '--DTX-VERIFY', '--verify', '--verify-timeout', '9') } catch { <# negative leg: the throw is the assertion #> }
   ST-Check 'unit: --verify-timeout value is parsed out of the payload' (
     $null -ne $vtOn -and $vtOn.VerifyTimeout -eq 9 -and $vtOn.Verify -eq $true)
   # the payload is a '--' sentinel fed through --needle (the --needle lesson): if
@@ -33047,7 +33594,7 @@ function Invoke-SelftestFamily-ExpectFamily($Ctx) {
   ST-Check 'unit: --verify-timeout and its value never reach the typed text' (
     $null -ne $vtOn -and $vtOn.Words -notcontains '--verify-timeout' -and $vtOn.Words -notcontains '9' -and ($vtOn.Words -join ' ') -ceq '--DTX-VERIFY')
   $vtDef = $null
-  try { $vtDef = Split-Target @('--to', 'Notepad', '--needle', '--DTX-VERIFY', '--verify') } catch { }
+  try { $vtDef = Split-Target @('--to', 'Notepad', '--needle', '--DTX-VERIFY', '--verify') } catch { <# negative leg: the throw is the assertion #> }
   ST-Check 'unit: --verify-timeout default stays 4s (no silent behaviour drift for existing callers)' (
     $null -ne $vtDef -and $vtDef.VerifyTimeout -eq 4)
   ST-Check 'unit: a -- payload without --verify-timeout is still typed verbatim' (
@@ -34155,7 +34702,7 @@ function Invoke-SelftestFamily-LiveSuite($Ctx) {
     $wsPid = 0
     [void][DT]::GetWindowThreadProcessId($wsFg, [ref]$wsPid)
     $wsProc = 'unknown'
-    try { $wsProc = (Get-Process -Id $wsPid -ErrorAction Stop).ProcessName } catch { }
+    try { $wsProc = (Get-Process -Id $wsPid -ErrorAction Stop).ProcessName } catch { <# optional probe: failure falls through to the next tier #> }
     $wsCur = New-Object DT+POINT
     [void][DT]::GetCursorPos([ref]$wsCur)
     Write-Output "      workshop: foreground pid=$wsPid proc='$wsProc' title='$([DT]::Text($wsFg))' cursor=$($wsCur.X),$($wsCur.Y) (actions.log only proves tool-originated activity - an actor using raw Win32/UIAutomation leaves no line here)"
@@ -34608,7 +35155,7 @@ $f.Controls.Add($lbl)
         ST-Check 'live: expect probe setup+run' $false
         Write-Output "      expect probe error: $($_.Exception.Message)"
       } finally {
-        if ($probeProc -and -not $probeProc.HasExited) { try { Stop-Process -Id $probeProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($probeProc -and -not $probeProc.HasExited) { try { Stop-Process -Id $probeProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $probeScript) { Remove-Item -LiteralPath $probeScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -34727,7 +35274,7 @@ $main.Add_MouseClick({
           return @{ Main = $pgMain; Popup = $pgPopupTitle; Flag = $pgFlag; Pid = $pgWantPid }
         }
         $pgStop = {
-          if ($script:pgProc -and -not $script:pgProc.HasExited) { try { Stop-Process -Id $script:pgProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($script:pgProc -and -not $script:pgProc.HasExited) { try { Stop-Process -Id $script:pgProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
           $script:pgProc = $null
         }
         $pgScriptRun = {
@@ -34761,14 +35308,14 @@ $main.Add_MouseClick({
         $pgAwaitAsync = {
           param($a, $boundSec)
           if (-not $a.Proc.WaitForExit([int]($boundSec * 1000))) {
-            try { Stop-Process -Id $a.Proc.Id -Force -ErrorAction SilentlyContinue } catch { }
+            try { Stop-Process -Id $a.Proc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }
             return @{ TimedOut = $true; Code = -1; Out = '' }
           }
           # A bounded WaitForExit returns once the process has exited, but with redirected
           # streams the exit code is only guaranteed after the unbounded call (which also
           # drains the async readers). Read it only after that, and refresh the handle.
-          try { $a.Proc.WaitForExit() } catch { }
-          try { $a.Proc.Refresh() } catch { }
+          try { $a.Proc.WaitForExit() } catch { <# best-effort: the process may already be gone #> }
+          try { $a.Proc.Refresh() } catch { <# best-effort: the process may already be gone #> }
           $pgO = if (Test-Path -LiteralPath $a.OutFile) { [System.IO.File]::ReadAllText($a.OutFile) } else { '' }
           $pgE = if (Test-Path -LiteralPath $a.ErrFile) { [System.IO.File]::ReadAllText($a.ErrFile) } else { '' }
           $pgCode = [int]$a.Proc.ExitCode
@@ -34862,7 +35409,7 @@ $main.Add_MouseClick({
         # OPS-7: cleanup is identity-based only. The fixture windows die with the
         # fixture PID, so this stops that PID and nothing else - there is no title sweep left
         # that could kill another run's fixture.
-        if ($script:pgProc -and -not $script:pgProc.HasExited) { try { Stop-Process -Id $script:pgProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($script:pgProc -and -not $script:pgProc.HasExited) { try { Stop-Process -Id $script:pgProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($f in $pgTmp) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
       }
 
@@ -34879,10 +35426,10 @@ $main.Add_MouseClick({
       # cannot do that - the first round of the reverse check called eleven 'orphans' that were
       # simply the previous round's presses.
       $p3LogStart = 0
-      try { $p3LogStart = @(Get-Content -LiteralPath $ActionLog -Encoding UTF8 -ErrorAction SilentlyContinue).Count } catch { }
+      try { $p3LogStart = @(Get-Content -LiteralPath $ActionLog -Encoding UTF8 -ErrorAction SilentlyContinue).Count } catch { <# optional probe: failure falls through to the next tier #> }
       try {
         $p3Old = Resolve-Window 'DTX-PressProbe'
-        if ($p3Old) { try { Stop-Process -Id $p3Old.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($p3Old) { try { Stop-Process -Id $p3Old.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $p3Script = Join-Path $env:TEMP ('dtx-press-' + [guid]::NewGuid().ToString('N') + '.ps1')
         [void]$p3Tmp.Add($p3Script)
         $p3Src = @'
@@ -35003,7 +35550,7 @@ $f.Add_MouseUp({
         $p3eDown = $false
         $p3eSw = [System.Diagnostics.Stopwatch]::StartNew()
         while ($p3eSw.Elapsed.TotalSeconds -lt 10) { if (Get-LeftButtonDown) { $p3eDown = $true; break }; Start-Sleep -Milliseconds 100 }
-        try { if ($p3Child -and -not $p3Child.HasExited) { Stop-Process -Id $p3Child.Id -Force -ErrorAction SilentlyContinue } } catch { }
+        try { if ($p3Child -and -not $p3Child.HasExited) { Stop-Process -Id $p3Child.Id -Force -ErrorAction SilentlyContinue } } catch { <# best-effort: the process may already be gone #> }
         Start-Sleep -Milliseconds 400
         $p3eStray = Get-LeftButtonDown
         $p3eOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:ToolEntryPath wins 2>&1 | Out-String
@@ -35034,7 +35581,7 @@ $f.Add_MouseUp({
         # 2) the window must be scoped to this round (see $p3LogStart), or the previous round's
         #    perfectly-paired presses are reported as orphans.
         $p3Round = @()
-        try { $p3Round = @(Get-Content -LiteralPath $ActionLog -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Skip $p3LogStart) } catch { }
+        try { $p3Round = @(Get-Content -LiteralPath $ActionLog -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Skip $p3LogStart) } catch { <# optional probe: failure falls through to the next tier #> }
         $p3DownIds = New-Object System.Collections.ArrayList
         foreach ($p3l2 in $p3Round) {
           if ($p3l2.Contains('button=DOWN') -and ($p3l2 -match 'id=(p\d+-\d+)')) { [void]$p3DownIds.Add($Matches[1]) }
@@ -35050,10 +35597,10 @@ $f.Add_MouseUp({
         ST-Check 'live: press trio setup+run' $false
         Write-Output "      press trio error: $($_.Exception.Message)"
       } finally {
-        if ($p3Child -and -not $p3Child.HasExited) { try { Stop-Process -Id $p3Child.Id -Force -ErrorAction SilentlyContinue } catch { } }
-        if ($p3Proc -and -not $p3Proc.HasExited) { try { Stop-Process -Id $p3Proc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($p3Child -and -not $p3Child.HasExited) { try { Stop-Process -Id $p3Child.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+        if ($p3Proc -and -not $p3Proc.HasExited) { try { Stop-Process -Id $p3Proc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $p3Left = Resolve-Window 'DTX-PressProbe'
-        if ($p3Left) { try { Stop-Process -Id $p3Left.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($p3Left) { try { Stop-Process -Id $p3Left.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         # whatever happened above, the OWNER is never left holding a button
         if (Get-LeftButtonDown) {
           Invoke-LeftPress $false
@@ -35076,7 +35623,7 @@ $f.Add_MouseUp({
       try {
         $fPaint = [string]::Join('', @([char]0x5B9A, [char]0x4F4D, [char]0x515C, [char]0x5E95))
         $fOld = Resolve-Window 'DTX-FindProbe'
-        if ($fOld) { try { Stop-Process -Id $fOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($fOld) { try { Stop-Process -Id $fOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $fFixScript = Join-Path $env:TEMP ('dtx-find-' + [guid]::NewGuid().ToString('N') + '.ps1')
         [void]$fFindTmp.Add($fFixScript)
         $fSrc = @'
@@ -35190,9 +35737,9 @@ $form.Add_Paint({
         ST-Check 'live: find composite locator setup+run' $false
         Write-Output "      find composite error: $($_.Exception.Message)"
       } finally {
-        if ($fFindProc -and -not $fFindProc.HasExited) { try { Stop-Process -Id $fFindProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($fFindProc -and -not $fFindProc.HasExited) { try { Stop-Process -Id $fFindProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $fLeft = Resolve-Window 'DTX-FindProbe'
-        if ($fLeft) { try { Stop-Process -Id $fLeft.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($fLeft) { try { Stop-Process -Id $fLeft.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($f in $fFindTmp) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
       }
 
@@ -35210,7 +35757,7 @@ $form.Add_Paint({
       $chTmp = New-Object System.Collections.ArrayList
       try {
         $chOld = Resolve-Window 'DTX-ChalProbe'
-        if ($chOld) { try { Stop-Process -Id $chOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 400 }
+        if ($chOld) { try { Stop-Process -Id $chOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 400 }
         $chScript = Join-Path $env:TEMP ('dtx-chal-' + [guid]::NewGuid().ToString('N') + '.ps1')
         [void]$chTmp.Add($chScript)
         $chSrc = @'
@@ -35273,7 +35820,7 @@ $form.Add_MouseClick({
           return $chw
         }
         $chStop = {
-          if ($script:chProc -and -not $script:chProc.HasExited) { try { Stop-Process -Id $script:chProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($script:chProc -and -not $script:chProc.HasExited) { try { Stop-Process -Id $script:chProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
           $script:chProc = $null
         }
         $chActCount = {
@@ -35342,9 +35889,9 @@ $form.Add_MouseClick({
         ST-Check 'live: challenge-probe setup+run' $false
         Write-Output "      challenge probe error: $($_.Exception.Message)"
       } finally {
-        if ($script:chProc -and -not $script:chProc.HasExited) { try { Stop-Process -Id $script:chProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($script:chProc -and -not $script:chProc.HasExited) { try { Stop-Process -Id $script:chProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $chLeft = Resolve-Window 'DTX-ChalProbe'
-        if ($chLeft) { try { Stop-Process -Id $chLeft.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($chLeft) { try { Stop-Process -Id $chLeft.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($f in $chTmp) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
       }
 
@@ -35376,7 +35923,7 @@ $form.Add_MouseClick({
         'DTX-CLIP-NORMALIZED' | & "$env:SystemRoot\System32\clip.exe"
         $stepGuard.Written = $true
         $swOld = Resolve-Window 'DTX-StepProbe'
-        if ($swOld) { try { Stop-Process -Id $swOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($swOld) { try { Stop-Process -Id $swOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $sAlpha = 'ACDEFHJKLMNPRTUVWXY'
         $sRnd = ''
         1..6 | ForEach-Object { $sRnd += $sAlpha[(Get-Random -Maximum $sAlpha.Length)] }
@@ -35580,7 +36127,7 @@ $fxTimer.Start()
         $tbName = ''
         foreach ($el in (Uia-WalkAll $sRoots.Roots)) {
           $nmEl = ''
-          try { $nmEl = $el.Current.Name } catch { }
+          try { $nmEl = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($nmEl -like ($payType + '*')) { $tbName = $nmEl; break }
         }
         $wantSeq = $payType + $payFile + $payKeys
@@ -35605,7 +36152,7 @@ $fxTimer.Start()
         $tbName2 = ''
         foreach ($el in (Uia-WalkAll (Uia-Roots (Resolve-Window 'DTX-StepProbe')).Roots)) {
           $nmEl2 = ''
-          try { $nmEl2 = $el.Current.Name } catch { }
+          try { $nmEl2 = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($nmEl2 -like ($payType + '*')) { $tbName2 = $nmEl2; break }
         }
         ST-Check 'live: --needle carries a payload that starts with -- into the window (UIA byte-exact)' (
@@ -35657,7 +36204,7 @@ $fxTimer.Start()
           (@('ok', 'skipped') -ccontains $stepGuardOutcome))
         Write-Output ('      step probe clipboard guard: verdict=[' + $(if ($stepGuard) { [string]$stepGuard.Verdict } else { '(no guard object)' }) + '] written=' +
           $(if ($stepGuard) { [string]$stepGuard.Written } else { '-' }) + '] outcome=' + $stepGuardOutcome + ' restore=[' + $stepGuardNote + ']')
-        if ($stepProc -and -not $stepProc.HasExited) { try { Stop-Process -Id $stepProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($stepProc -and -not $stepProc.HasExited) { try { Stop-Process -Id $stepProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($tf in $stepTmpFiles) { if (Test-Path -LiteralPath $tf) { Remove-Item -LiteralPath $tf -Force -ErrorAction SilentlyContinue } }
       }
       # G-20 self-clean / cross-round residue: residue accounting for what of MY fixture is still on the machine
@@ -35677,7 +36224,7 @@ $fxTimer.Start()
       $menuScript = Join-Path $env:TEMP ('dtx-menu-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $moOld = Resolve-Window 'DTX-MenuProbe'
-        if ($moOld) { try { Stop-Process -Id $moOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($moOld) { try { Stop-Process -Id $moOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $moSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -35724,7 +36271,7 @@ $f.Location = New-Object System.Drawing.Point(120, 1150)
         ST-Check 'live: menu probe setup+run' $false
         Write-Output "      menu probe error: $($_.Exception.Message)"
       } finally {
-        if ($menuProc -and -not $menuProc.HasExited) { try { Stop-Process -Id $menuProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($menuProc -and -not $menuProc.HasExited) { try { Stop-Process -Id $menuProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $menuScript) { Remove-Item -LiteralPath $menuScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -35810,7 +36357,7 @@ $f.Location = New-Object System.Drawing.Point(120, 1150)
         try {
           [System.Windows.Forms.Clipboard]::Clear()
           Write-Output ("      user clipboard put back: " + (Restore-ClipboardState $clipBeforeTest))
-        } catch { }
+        } catch { <# best-effort: prior clipboard content is not recoverable here #> }
         if (Test-Path -LiteralPath $qxF) { Remove-Item -LiteralPath $qxF -Force -ErrorAction SilentlyContinue }
       }
 
@@ -35823,7 +36370,7 @@ $f.Location = New-Object System.Drawing.Point(120, 1150)
       $verScript = Join-Path $env:TEMP ('dtx-verify-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $voOld = Resolve-Window 'DTX-VerifyProbe'
-        if ($voOld) { try { Stop-Process -Id $voOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($voOld) { try { Stop-Process -Id $voOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $voSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -35866,7 +36413,7 @@ $tb.Size = New-Object System.Drawing.Size(620, 180)
         $vName = ''
         foreach ($el in (Uia-WalkAll $vRoots.Roots)) {
           $nmV = ''
-          try { $nmV = $el.Current.Name } catch { }
+          try { $nmV = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($nmV -like '*QXVERIFY*') { $vName = $nmV; break }
         }
         ST-Check 'live: the confusion-prone payload really landed (UIA Name byte-exact)' ($vName -ceq $vPay)
@@ -35881,7 +36428,7 @@ $tb.Size = New-Object System.Drawing.Size(620, 180)
         ST-Check 'live: verify probe setup+run' $false
         Write-Output "      verify probe error: $($_.Exception.Message)"
       } finally {
-        if ($verProc -and -not $verProc.HasExited) { try { Stop-Process -Id $verProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($verProc -and -not $verProc.HasExited) { try { Stop-Process -Id $verProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $verScript) { Remove-Item -LiteralPath $verScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -35902,7 +36449,7 @@ $tb.Size = New-Object System.Drawing.Size(620, 180)
       $mpScript = Join-Path $env:TEMP ('dtx-mask-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $moOld = Resolve-Window 'DTX-MaskProbe'
-        if ($moOld) { try { Stop-Process -Id $moOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($moOld) { try { Stop-Process -Id $moOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $moSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -36079,7 +36626,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
           $jTxt = ''
           if (Test-Path -LiteralPath $jOut) { $jTxt = [IO.File]::ReadAllText($jOut).Trim() }
           $jObj = $null
-          try { $jObj = $jTxt | ConvertFrom-Json } catch { }
+          try { $jObj = $jTxt | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
           $jKeys = ''
           if ($jObj) { $jKeys = (@($jObj.PSObject.Properties.Name | Sort-Object) -join ',') }
           ST-Check 'live: read-text --json top-level key set matches the pinned contract end to end' (
@@ -36092,7 +36639,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
           $jTxt2 = ''
           if (Test-Path -LiteralPath $jOut2) { $jTxt2 = [IO.File]::ReadAllText($jOut2).Trim() }
           $jObj2 = $null
-          try { $jObj2 = $jTxt2 | ConvertFrom-Json } catch { }
+          try { $jObj2 = $jTxt2 | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
           $jKeys2 = ''
           if ($jObj2) { $jKeys2 = (@($jObj2.PSObject.Properties.Name | Sort-Object) -join ',') }
           # a miss yields an ERROR line, never an object: that must show up as RED
@@ -36127,7 +36674,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
             $ptLvTxt = ''
             if (Test-Path -LiteralPath $ptLvOut) { $ptLvTxt = [IO.File]::ReadAllText($ptLvOut) }
             $ptLvObj = $null
-            try { $ptLvObj = Import-PtProfile $ptLvProf 'pt-anchor' } catch { }
+            try { $ptLvObj = Import-PtProfile $ptLvProf 'pt-anchor' } catch { <# measured probe: a failure lands in the check below #> }
             $ptLvPid = -1
             $ptLvAnch = @()
             $ptLvHit = $null
@@ -36176,7 +36723,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
         ST-Check 'live: mask probe setup+run' $false
         Write-Output "      mask probe error: $($_.Exception.Message)"
       } finally {
-        if ($mpProc -and -not $mpProc.HasExited) { try { Stop-Process -Id $mpProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($mpProc -and -not $mpProc.HasExited) { try { Stop-Process -Id $mpProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $mpScript) { Remove-Item -LiteralPath $mpScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -36196,7 +36743,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
       $fpRes = Join-Path $env:TEMP 'dtx-flagprobe-click.txt'
       try {
         $fpOld = Resolve-Window 'DTX-FlagProbe'
-        if ($fpOld) { try { Stop-Process -Id $fpOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 400 }
+        if ($fpOld) { try { Stop-Process -Id $fpOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 400 }
         $fpSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -36300,7 +36847,7 @@ $lblB.Add_MouseDown({ [System.IO.File]::WriteAllText(($env:TEMP + '\dtx-flagprob
               Start-Sleep -Milliseconds 8
             }
             if (-not $pD.WaitForExit(15000)) {
-              try { Stop-Process -Id $pD.Id -Force -ErrorAction SilentlyContinue } catch { }
+              try { Stop-Process -Id $pD.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }
               [void]$pD.WaitForExit(5000)
             }
             $swD.Stop()
@@ -36308,7 +36855,7 @@ $lblB.Add_MouseDown({ [System.IO.File]::WriteAllText(($env:TEMP + '\dtx-flagprob
             $code = $pD.ExitCode
             try { $outTxt = $outTask.Result + $errTask.Result } catch { $outTxt = '' }
           } finally {
-            if ($null -ne $pD) { try { $pD.Dispose() } catch { } }
+            if ($null -ne $pD) { try { $pD.Dispose() } catch { <# best-effort: the process may already be gone #> } }
           }
           $waitSec = -1.0
           if ($arrived -ge 0) { $waitSec = $endSec - $arrived }
@@ -36392,7 +36939,7 @@ $tm.Start()
         $x04MarkerTxt = ''; $x04MarkerBefore = $true; $x04Gone = $false; $x04MainAlive = $false; $x04Err = ''
         try {
           $x04Stale = Resolve-Window 'DTX-X04-M'
-          if ($null -ne $x04Stale) { try { Stop-Process -Id $x04Stale.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 400 }
+          if ($null -ne $x04Stale) { try { Stop-Process -Id $x04Stale.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 400 }
           if (Test-Path -LiteralPath $x04Marker) { Remove-Item -LiteralPath $x04Marker -Force }
           [System.IO.File]::WriteAllText($x04Script, $x04Src, (New-Object System.Text.UTF8Encoding($false)))
           $x04Proc = Start-Process powershell -ArgumentList (Format-StProcArgs @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $x04Script)) -PassThru
@@ -36430,7 +36977,7 @@ $tm.Start()
           $x04MainNow = Resolve-Window 'DTX-X04-M'
           $x04MainAlive = ($null -ne $x04MainNow) -and ([int64]([IntPtr](Get-OptValue $x04MainNow 'Handle')) -eq $x04MainH)
         } catch { $x04Err = $_.Exception.Message } finally {
-          if ($null -ne $x04Proc) { try { Stop-Process -Id $x04Proc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($null -ne $x04Proc) { try { Stop-Process -Id $x04Proc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
           if (Test-Path -LiteralPath $x04Script) { Remove-Item -LiteralPath $x04Script -Force -ErrorAction SilentlyContinue }
           if (Test-Path -LiteralPath $x04Marker) { Remove-Item -LiteralPath $x04Marker -Force -ErrorAction SilentlyContinue }
           Start-Sleep -Milliseconds 300
@@ -36528,8 +37075,8 @@ $f2.BackColor = [System.Drawing.Color]::RosyBrown
         ST-Check 'live: v1.5.5 flag-reachability probe setup+run' $false
         Write-Output "      flag reachability error: $($_.Exception.Message)"
       } finally {
-        if ($anProc -and -not $anProc.HasExited) { try { Stop-Process -Id $anProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-        if ($fpProc -and -not $fpProc.HasExited) { try { Stop-Process -Id $fpProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($anProc -and -not $anProc.HasExited) { try { Stop-Process -Id $anProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+        if ($fpProc -and -not $fpProc.HasExited) { try { Stop-Process -Id $fpProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($fpT in @($fpScript, $anScript, $fpRes)) { if (Test-Path -LiteralPath $fpT) { Remove-Item -LiteralPath $fpT -Force -ErrorAction SilentlyContinue } }
       }
 
@@ -36547,7 +37094,7 @@ $f2.BackColor = [System.Drawing.Color]::RosyBrown
       $apScript = Join-Path $env:TEMP ('dtx-act-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $apOld = Resolve-Window 'DTX-ActA'
-        if ($apOld) { try { Stop-Process -Id $apOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($apOld) { try { Stop-Process -Id $apOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $apSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -36921,9 +37468,9 @@ $staged = & $stageLoop
           Write-Output "      activation probe error: $($_.Exception.Message)"
         }
       } finally {
-        if ($apProc -and -not $apProc.HasExited) { try { Stop-Process -Id $apProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($apProc -and -not $apProc.HasExited) { try { Stop-Process -Id $apProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $apLeft = Resolve-Window 'DTX-ActB'
-        if ($apLeft) { try { Stop-Process -Id $apLeft.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($apLeft) { try { Stop-Process -Id $apLeft.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $apScript) { Remove-Item -LiteralPath $apScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -36937,7 +37484,7 @@ $staged = & $stageLoop
       $gfxScript = Join-Path $env:TEMP ('dtx-gfx-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $gOld = Resolve-Window 'DTX-GfxProbe'
-        if ($gOld) { try { Stop-Process -Id $gOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 400 }
+        if ($gOld) { try { Stop-Process -Id $gOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 400 }
         $gSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -36991,7 +37538,7 @@ $f.TopMost = $true
         ST-Check 'live: guard phase tests run' $false
         Write-Output "      guard phase error: $($_.Exception.Message)"
       } finally {
-        if ($gfxProc -and -not $gfxProc.HasExited) { try { Stop-Process -Id $gfxProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($gfxProc -and -not $gfxProc.HasExited) { try { Stop-Process -Id $gfxProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $gfxScript) { Remove-Item -LiteralPath $gfxScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -37083,7 +37630,7 @@ $Main.Add_Activated({
         [System.IO.File]::WriteAllText($popScript, $popSrc, (New-Object System.Text.UTF8Encoding($false)))
         foreach ($mode in @('transparent', 'opaque')) {
           $stale = Resolve-Window 'DTX-PopupProbe'
-          if ($stale) { try { Stop-Process -Id $stale.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+          if ($stale) { try { Stop-Process -Id $stale.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
           $popProc = Start-Process powershell -ArgumentList (Format-StProcArgs @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $popPathT, '-Mode', $mode)) -WindowStyle Hidden -PassThru
           $pwin = $null
           $pSw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -37103,7 +37650,7 @@ $Main.Add_Activated({
           $fgPostPop = [DT]::GetForegroundWindow()
           $pRoots = Uia-Roots (Resolve-Window 'DTX-PopupProbe')
           $pName = ''
-          foreach ($el in (Uia-WalkAll $pRoots.Roots)) { $nmP = ''; try { $nmP = $el.Current.Name } catch { }; if ($nmP -like '*QXPOP-*') { $pName = $nmP; break } }
+          foreach ($el in (Uia-WalkAll $pRoots.Roots)) { $nmP = ''; try { $nmP = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }; if ($nmP -like '*QXPOP-*') { $pName = $nmP; break } }
           if ($mode -eq 'transparent') {
             ST-Check 'live: a click-through tooltip on top does NOT warn and the payload lands byte-exact' (
               $pCode -eq 0 -and $pName -ceq $pay -and $pOut -notmatch 'same-process popup')
@@ -37114,18 +37661,18 @@ $Main.Add_Activated({
               $pCode -eq 1 -and $pOut -match 'same-process popup' -and $pOut -match 'NOT confirmed changed')
           }
           Write-Output ("      popup probe ($mode): exit=$pCode landed=[" + $pName + "] out=" + (($pOut.Trim() -split "`r?`n" | Select-Object -Last 1)))
-          if ($popProc -and -not $popProc.HasExited) { try { Stop-Process -Id $popProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($popProc -and -not $popProc.HasExited) { try { Stop-Process -Id $popProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         }
       } catch {
         ST-Check 'live: popup probe setup+run' $false
         Write-Output "      popup probe error: $($_.Exception.Message)"
       } finally {
-        if ($popProc -and -not $popProc.HasExited) { try { Stop-Process -Id $popProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($popProc -and -not $popProc.HasExited) { try { Stop-Process -Id $popProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $popScript) { Remove-Item -LiteralPath $popScript -Force -ErrorAction SilentlyContinue }
         $strag = Resolve-Window 'DTX-PopupProbe'
-        if ($strag) { try { Stop-Process -Id $strag.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($strag) { try { Stop-Process -Id $strag.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $strag2 = Resolve-Window 'DTX-PopupLayer'
-        if ($strag2) { try { Stop-Process -Id $strag2.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($strag2) { try { Stop-Process -Id $strag2.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       }
 
       # ocr-cap: the read-only threshold view must report a live engine limit.
@@ -37148,7 +37695,7 @@ $Main.Add_Activated({
         $covTitle = 'DTX-OccCover'
         foreach ($tt in @($tgtTitle, $covTitle)) {
           $sw0 = Resolve-Window $tt
-          if ($sw0) { try { Stop-Process -Id $sw0.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($sw0) { try { Stop-Process -Id $sw0.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         }
         Start-Sleep -Milliseconds 400
         $tScript = Join-Path $env:TEMP ('dtx-occt-' + [guid]::NewGuid().ToString('N') + '.ps1')
@@ -37320,7 +37867,7 @@ while ($true) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Mil
         $oJOb = $null
         foreach ($jl in ($oTxJ -split "`r?`n")) {
           $sl = $jl.Trim()
-          if ($sl.StartsWith('{')) { try { $oJOb = $sl | ConvertFrom-Json } catch { } }
+          if ($sl.StartsWith('{')) { try { $oJOb = $sl | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> } }
         }
         $oJPid = ''
         $oJCovN = 0
@@ -37378,7 +37925,7 @@ while ($true) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Mil
 
         # item 9 (sidecar staleness): capture the target, move it >= 50px,
         # then imgclick --dry must FAIL with old/new origins; --stale-ok passes.
-        try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { }
+        try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }
         Start-Sleep -Milliseconds 500
         $stPath = Join-Path $OutDir ('st-occ-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.png')
         [void]$occTmp.Add($stPath); [void]$occTmp.Add($stPath + '.map.txt')
@@ -37417,8 +37964,8 @@ while ($true) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Mil
         ST-Check 'live: occlusion selftest setup+run' $false
         Write-Output "      occlusion selftest error: $($_.Exception.Message)"
       } finally {
-        foreach ($pr in @($occTProcs)) { try { if ($pr -and -not $pr.HasExited) { Stop-Process -Id $pr.Id -Force -ErrorAction SilentlyContinue } } catch { } }
-        foreach ($fp in @($occTmp)) { try { if (Test-Path -LiteralPath $fp) { Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue } } catch { } }
+        foreach ($pr in @($occTProcs)) { try { if ($pr -and -not $pr.HasExited) { Stop-Process -Id $pr.Id -Force -ErrorAction SilentlyContinue } } catch { <# best-effort: the process may already be gone #> } }
+        foreach ($fp in @($occTmp)) { try { if (Test-Path -LiteralPath $fp) { Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue } } catch { <# best-effort: the process may already be gone #> } }
       }
 
       # BOM introduction anchor (v1.5.0 fix round): FIXED history objects
@@ -37526,7 +38073,7 @@ while ($true) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Mil
     # the owner's browser on every live round; those numbers are recorded once in the
     # iteration log instead.
     $awL = $null
-    try { $awL = Resolve-Window 'Chrome' } catch { }
+    try { $awL = Resolve-Window 'Chrome' } catch { <# optional probe: failure falls through to the next tier #> }
     if (-not $awL) {
       ST-Skip 'live: a11y depth knob and page-content reachability' 'no Chrome window on this desktop right now - nothing to measure'
     } else {
@@ -37610,7 +38157,7 @@ $b2.SetBounds(20, 100, 150, 60)
           ST-Check 'live: uia-find literal Name fixture case setup+run' $false
           Write-Output "      literal name fixture error: $($_.Exception.Message)"
         } finally {
-          if ($uFixProc -and -not $uFixProc.HasExited) { try { Stop-Process -Id $uFixProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($uFixProc -and -not $uFixProc.HasExited) { try { Stop-Process -Id $uFixProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
           if (Test-Path -LiteralPath $uFixScript) { Remove-Item -LiteralPath $uFixScript -Force -ErrorAction SilentlyContinue }
         }
         Write-Output "      real-page reachability (recorded once, not a permanent case): sampled Button Names now = [$($aDeep.Sample)]"
@@ -37869,12 +38416,12 @@ $f.Add_Shown({ [void]$tb.Focus() })
         (@('ok', 'skipped') -ccontains $rcpGuardOutcome))
       Write-Output ('      paste receipt clipboard guard: verdict=[' + $(if ($rcpGuard) { [string]$rcpGuard.Verdict } else { '(no guard object)' }) + '] written=' +
         $(if ($rcpGuard) { [string]$rcpGuard.Written } else { '-' }) + '] outcome=' + $rcpGuardOutcome + ' restore=[' + $rcpGuardNote + ']')
-      if ($frProc -and -not $frProc.HasExited) { try { Stop-Process -Id $frProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-      if ($nfProc -and -not $nfProc.HasExited) { try { Stop-Process -Id $nfProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-      if ($shProc -and -not $shProc.HasExited) { try { Stop-Process -Id $shProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+      if ($frProc -and -not $frProc.HasExited) { try { Stop-Process -Id $frProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+      if ($nfProc -and -not $nfProc.HasExited) { try { Stop-Process -Id $nfProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+      if ($shProc -and -not $shProc.HasExited) { try { Stop-Process -Id $shProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       foreach ($fl in @('DTX-FoldProbe', 'DTX-NoFold', 'DTX-ShowProbe')) {
         $lf = Resolve-Window $fl
-        if ($lf) { try { Stop-Process -Id $lf.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($lf) { try { Stop-Process -Id $lf.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       }
       foreach ($ft in $rcpTmp) { if (Test-Path -LiteralPath $ft) { Remove-Item -LiteralPath $ft -Force -ErrorAction SilentlyContinue } }
     }
@@ -38008,11 +38555,11 @@ $gaTimer.Start()
       ST-Check 'live: paste occlusion gate fixture block setup+run' $false
       Write-Output "      paste occlusion gate error: $($_.Exception.Message)"
     } finally {
-      if ($gnProc -and -not $gnProc.HasExited) { try { Stop-Process -Id $gnProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-      if ($gaProc -and -not $gaProc.HasExited) { try { Stop-Process -Id $gaProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+      if ($gnProc -and -not $gnProc.HasExited) { try { Stop-Process -Id $gnProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+      if ($gaProc -and -not $gaProc.HasExited) { try { Stop-Process -Id $gaProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       foreach ($gl in @('DTX-GateNoFold', 'DTX-GateAnim')) {
         $gwin = Resolve-Window $gl
-        if ($gwin) { try { Stop-Process -Id $gwin.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($gwin) { try { Stop-Process -Id $gwin.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       }
       foreach ($gt in $gateTmp) { if (Test-Path -LiteralPath $gt) { Remove-Item -LiteralPath $gt -Force -ErrorAction SilentlyContinue } }
     }
@@ -38108,7 +38655,7 @@ $gaTimer.Start()
   try {
     if (-not $q2G4.Started) { $q2Gate4 = 'clipboard guard refused the normalization write: ' + [string]$q2G4.Verdict; throw $q2Gate4 }
     $q2Box.seq = @($q2Box.seq) + 'write'; $q2G4.Written = $true
-  } catch { } finally { $q2N4 = Stop-LiveClipboardGuard $q2G4 }
+  } catch { <# negative leg: the throw is the assertion #> } finally { $q2N4 = Stop-LiveClipboardGuard $q2G4 }
   $q2Seq4 = (@($q2Box.seq) -join ',')
   $q2Restore4 = [int]$q2Box.restore
   $q2Box = @{ save = 0; verdict = 0; restore = 0; restored = $null; seq = @(); snapshot = $q2Snap; verdictText = 'unknown - the clipboard could not be read (injected: access denied); a write would need --replace-clipboard'; restoreText = 'MUST-NOT-RUN' }
@@ -38117,7 +38664,7 @@ $gaTimer.Start()
   try {
     if (-not $q2G5.Started) { throw 'refused' }
     $q2Box.seq = @($q2Box.seq) + 'write'; $q2G5.Written = $true
-  } catch { } finally { $q2N5 = Stop-LiveClipboardGuard $q2G5 }
+  } catch { <# negative leg: the throw is the assertion #> } finally { $q2N5 = Stop-LiveClipboardGuard $q2G5 }
   $q2Seq5 = (@($q2Box.seq) -join ',')
   $q2Restore5 = [int]$q2Box.restore
   ST-Check 'unit (INC-02): a clipboard the tool cannot put back - unknown formats, or a clipboard it could not read - refuses the write, never writes, never restores and hands the verdict to the gate as the reason' (
@@ -39785,7 +40332,7 @@ function Invoke-SelftestFamily-GateMeta($Ctx) {
       $g24OutTask = $g24Proc.StandardOutput.ReadToEndAsync()
       $g24ErrTask = $g24Proc.StandardError.ReadToEndAsync()
       if (-not $g24Proc.WaitForExit(10000)) {
-        try { $g24Proc.Kill() } catch { }
+        try { $g24Proc.Kill() } catch { <# best-effort: the process may already be gone #> }
         throw ('injected child timed out mode=' + $g24Arg)
       }
       $g24Out = [string]$g24OutTask.Result
@@ -39926,7 +40473,7 @@ function Invoke-SelftestFamily-GateMeta($Ctx) {
     $ccRuntimeSummary = 'runtime-probe-error=' + $_.Exception.Message
   } finally {
     foreach ($ccLease in @($ccRecoveryLease, $ccSecondLease, $ccFirstLease)) {
-      if ($null -ne $ccLease) { try { Complete-DtxCallTracking $ccLease 'selftest-cleanup' 1 'probe-cleanup' } catch { } }
+      if ($null -ne $ccLease) { try { Complete-DtxCallTracking $ccLease 'selftest-cleanup' 1 'probe-cleanup' } catch { <# best-effort: the resource is already released #> } }
     }
     [Console]::SetError($ccOldConsoleError)
     $ccErrorBuffer.Dispose()
@@ -40006,7 +40553,7 @@ exit 0
     $ccHolderProcess.Dispose(); $ccHolderProcess = $null
     $ccRecovery = & $ccStartWorker 'once' (Join-Path $ccFullKillRoot 'unused')
     $ccRecoveryProcess = $ccRecovery.Process
-    if (-not $ccRecoveryProcess.WaitForExit(15000)) { try { $ccRecoveryProcess.Kill() } catch { }; throw 'post-kill recovery invocation timed out' }
+    if (-not $ccRecoveryProcess.WaitForExit(15000)) { try { $ccRecoveryProcess.Kill() } catch { <# best-effort: the process may already be gone #> }; throw 'post-kill recovery invocation timed out' }
     $ccRecoveryExit = [int]$ccRecoveryProcess.ExitCode
     $ccRecoveryOut = [string]$ccRecovery.OutTask.Result
     $ccRecoveryErr = [string]$ccRecovery.ErrTask.Result
@@ -40030,7 +40577,7 @@ exit 0
     $ccKillSummary = 'strong-kill-error=' + $_.Exception.Message
   } finally {
     foreach ($ccProc in @($ccRecoveryProcess, $ccHolderProcess)) {
-      if ($null -ne $ccProc) { if (-not $ccProc.HasExited) { try { $ccProc.Kill(); [void]$ccProc.WaitForExit(5000) } catch { } }; try { $ccProc.Dispose() } catch { } }
+      if ($null -ne $ccProc) { if (-not $ccProc.HasExited) { try { $ccProc.Kill(); [void]$ccProc.WaitForExit(5000) } catch { <# best-effort: the process may already be gone #> } }; try { $ccProc.Dispose() } catch { <# best-effort: the process may already be gone #> } }
     }
     if ($ccKillOwned) {
       $ccFullKillRoot = [IO.Path]::GetFullPath($ccKillRoot)
@@ -40154,7 +40701,7 @@ exit 0
     $ccBoundarySummary = 'state-boundary-error=' + $_.Exception.Message
   } finally {
     if ($null -ne $ccLockStream) { $ccLockStream.Dispose() }
-    if ($null -ne $ccCorruptLease) { try { Complete-DtxCallTracking $ccCorruptLease 'selftest-cleanup' 1 'probe-cleanup' } catch { } }
+    if ($null -ne $ccCorruptLease) { try { Complete-DtxCallTracking $ccCorruptLease 'selftest-cleanup' 1 'probe-cleanup' } catch { <# best-effort: the resource is already released #> } }
     [Console]::SetError($ccBoundaryOldError)
     $ccBoundaryBuffer.Dispose()
     if ($ccBoundaryOwned) {
@@ -40205,7 +40752,7 @@ exit 0
   } catch {
     $ccDesktopSummary = 'desktop-isolation-error=' + $_.Exception.Message
   } finally {
-    foreach ($ccLease in @($ccOtherDesktopLease, $ccDefaultLease)) { if ($null -ne $ccLease) { try { Complete-DtxCallTracking $ccLease 'selftest-cleanup' 1 'probe-cleanup' } catch { } } }
+    foreach ($ccLease in @($ccOtherDesktopLease, $ccDefaultLease)) { if ($null -ne $ccLease) { try { Complete-DtxCallTracking $ccLease 'selftest-cleanup' 1 'probe-cleanup' } catch { <# best-effort: the resource is already released #> } } }
     [Console]::SetError($ccDesktopOldError)
     $ccDesktopBuffer.Dispose()
     if ($ccDesktopOwned) {
@@ -41347,7 +41894,7 @@ public static class DtxWheelProbe {
 
 function Get-UsageText {
   @'
-desktop.ps1 v4.11.0 - Windows desktop automation (DPI-aware, absolute screen pixels)
+desktop.ps1 v4.14.1 - Windows desktop automation (DPI-aware, absolute screen pixels)
 
   per-command help: `help <command>` prints just that command's entry (flags,
   semantics, the version note lines). `help` with no argument is this whole page.
@@ -42361,6 +42908,8 @@ desktop.ps1 v4.11.0 - Windows desktop automation (DPI-aware, absolute screen pix
 
   batch
     (2 or more fixed steps: batch them here - one process, not one per step)
+    agent-mcp                       local MCP over stdio; returns images in the tool reply,
+                                    uses the latest frame for guarded input, exits on EOF
     script <steps.json> [--dry-run] [--stop-on-error] [--shot-at n] [--reset-on-exit] [--warmup]
                                     run a JSON array of steps in one process:
                                     per-step "to" = hard foreground guard (a
@@ -43734,6 +44283,10 @@ function Invoke-DesktopCommand([string]$Cmd, [string[]]$Rest) {
   Test-IntArgs $Cmd $Rest | Out-Null
   switch ($Cmd) {
 
+    'agent-mcp' {
+      Start-DesktopMcp $Rest
+    }
+
     'help' {
       Invoke-Handler-help 'help' $Rest
     }
@@ -44165,6 +44718,8 @@ function Invoke-DesktopCommand([string]$Cmd, [string[]]$Rest) {
 
     default { throw "unknown command: $Cmd (run 'desktop.ps1 help')" }
   }
+  # The transport owns stdout and does not publish files in the CLI capture directory.
+  if ($Cmd -eq 'agent-mcp') { return }
   # v2.6.0: bound the capture folder after EVERY command, not just the ones that go
   # through Save-RectEx - the first version of this hook sat in Save-RectEx and a real
   # `zoom` proved it missed: zoom builds its own bitmap and saves it directly. Putting it
@@ -44527,7 +45082,7 @@ function Invoke-ScriptBatch([string[]]$Rest, [string]$Cmd) {
           elseif (($rOut -eq 'skipped') -and ([string]$clipSnap.Kind -eq 'none')) { $rVerdict = 'nothing-to-restore' }
           elseif ($rOut -eq 'partial') { $rVerdict = 'partial' }
           "script: reset-on-exit clipboard=$rVerdict ($rNote)"
-          try { Log-Action @($file) "reset-on-exit clipboard=$rVerdict" $Cmd } catch { }
+          try { Log-Action @($file) "reset-on-exit clipboard=$rVerdict" $Cmd } catch { <# audit write must never mask the primary failure #> }
         }
       }
 }
@@ -44897,7 +45452,7 @@ try {
   $script:InvocationResult = 'exception'
   $script:InvocationExitCode = 1
   $script:InvocationErrorCategory = ''
-  try { $script:CallLease = Start-DtxCallTracking $Cmd $Rest }
+  try { if ($Cmd -ne 'agent-mcp') { $script:CallLease = Start-DtxCallTracking $Cmd $Rest } }
   catch { [Console]::Error.WriteLine('WARNING: desktop tool call-state=unknown reason=state-unavailable; no idle claim is made.') }
 
   # Global --json: machine-readable output for commands that produce structured
@@ -45043,7 +45598,7 @@ try {
     # flag the human reading is untouched. The release, the audit line and the watchdog itself are not
     # modified - only WHICH STREAM the sentence uses, the same convention as the auto-trim sentence
     # (G-08) and the environment-dedup NOTE in this very block.
-    if ($script:Json) {
+    if ($script:Json -or $Cmd -eq 'agent-mcp') {
       [Console]::Error.WriteLine([string]$pressWarn)
     } else {
       Write-Output $pressWarn
@@ -45091,7 +45646,7 @@ try {
   try { $script:InvocationErrorCategory = [string]$_.CategoryInfo.Category } catch { $script:InvocationErrorCategory = 'unknown' }
   # v4.10.0 (UU-absorb v1): the failure receipt. The writer decides by itself whether the name is
   # a dispatched command - the top level only hands the name over, once.
-  try { Write-ActionResultLine $Cmd 'error' $_.Exception.Message } catch { }
+  try { Write-ActionResultLine $Cmd 'error' $_.Exception.Message } catch { <# audit write must never mask the primary failure #> }
   # M9 (2026-11-06): under --json the failure road keeps stdout parseable: one ok:false envelope
   # from the same producer family as the success envelope, and the human ERROR line moves to
   # stderr. Without the flag nothing changes - same text, same stream, same exit code 1.

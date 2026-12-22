@@ -59,7 +59,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
   # ONE quoted argument with spaces, logged verbatim in actions.log 2026-10-10 00:48 UTC -
   # must be CONSUMED and canonicalised, never degraded to the auto region.
   $v6EcSpace = $null
-  try { $v6EcSpace = Split-Target @('1658', '1087', '--expect-change', '1600 1050 700 200', '--to', 'Win') } catch { }
+  try { $v6EcSpace = Split-Target @('1658', '1087', '--expect-change', '1600 1050 700 200', '--to', 'Win') } catch { <# negative leg: the throw is the assertion #> }
   ST-Check 'unit: a space-separated --expect-change rect is consumed and canonicalised, never degraded to auto' (
     ($null -ne $v6EcSpace) -and $v6EcSpace.ExpectChange -ceq '1600,1050,700,200' -and $v6EcSpace.Sel -ceq 'Win' -and
     (@($v6EcSpace.Words) -join ' ') -ceq '1658 1087')
@@ -80,7 +80,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
   # --expect-region, which document the SAME convention, accept it. Width and height stay
   # unsigned: a negative extent has no meaning the tool could honour.
   $v6EcNeg = $null
-  try { $v6EcNeg = Split-Target @('10', '20', '--expect-change', '-100,0,50,50', '--to', 'Win') } catch { }
+  try { $v6EcNeg = Split-Target @('10', '20', '--expect-change', '-100,0,50,50', '--to', 'Win') } catch { <# negative leg: the throw is the assertion #> }
   ST-Check 'unit: a negative --expect-change rect is consumed, not refused (left monitor)' (
     ($null -ne $v6EcNeg) -and $v6EcNeg.ExpectChange -ceq '-100,0,50,50' -and $v6EcNeg.Sel -ceq 'Win' -and (@($v6EcNeg.Words) -join ' ') -ceq '10 20')
   $v6NegReg = Get-ExpectChangeRegion @{ ExpectChange = '-100,20,50,60' } $null
@@ -2293,7 +2293,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
       $d2Ng.Contains('kind=tile without its grid'))
   } finally {
     if ($null -ne $d2Src) { $d2Src.Dispose() }
-    try { if (Test-Path -LiteralPath $d2Root) { Remove-Item -LiteralPath $d2Root -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $d2Root) { Remove-Item -LiteralPath $d2Root -Recurse -Force } } catch { <# best-effort: the resource is already released #> }
   }
 
   # ---------- D-4 (v4.6.13): grid denoise - planned geometry, three styles, text boxes kept clear ----------
@@ -2510,7 +2510,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     } catch { $d4OcrErr = "$($_.Exception.Message)" } finally {
       if ($null -ne $d4Fgrid) { $d4Fgrid.Dispose() }
       if ($null -ne $d4Fbmp) { $d4Fbmp.Dispose() }
-      try { if (Test-Path -LiteralPath $d4Fdir) { Remove-Item -LiteralPath $d4Fdir -Recurse -Force } } catch { }
+      try { if (Test-Path -LiteralPath $d4Fdir) { Remove-Item -LiteralPath $d4Fdir -Recurse -Force } } catch { <# best-effort: the resource is already released #> }
     }
     if ($d4OcrErr) {
       ST-SkipRegion 'grid-avoid' ("the grid-avoid OCR leg could not run on this machine: " + $d4OcrErr)
@@ -2581,7 +2581,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
       Write-Output ('      D-4 e2e positive: exit=' + $d4Ok.Exit + ' map=[grid]=' + ($d4OkMap -match '(?m)^grid=50\r?$') + ' out=[' + $d4Ok.Txt + ']')
     }
   } finally {
-    try { if (Test-Path -LiteralPath $d4CliDir) { Remove-Item -LiteralPath $d4CliDir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $d4CliDir) { Remove-Item -LiteralPath $d4CliDir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
   # ---------- v4.8.0 (B-3): the grid note MEASURES this point's distance to the grid ----------
   # D-6 made every point on a gridded image carry the same "may sit on a line" sentence - the noise
@@ -2709,7 +2709,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
       ($b3DryEcho.Contains('ON or beside a grid line')) -and
       ($b3DryEcho.Contains('dry run') -or $b3DryEcho.Contains('[dry run]')))
   } finally {
-    try { if (Test-Path -LiteralPath $b3Dir) { Remove-Item -LiteralPath $b3Dir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $b3Dir) { Remove-Item -LiteralPath $b3Dir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
   # ---------- v4.8.0 (C): the capture quality gate judges the 1:1 frame, and the re-capture loop is bounded ----------
   # The owner's two decisions live here: the gate NEVER runs unless --min-ink names a threshold
@@ -2934,7 +2934,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     if ($cqQFlagSites -ne 2) { Write-Output ('      C quality-flag consumer sites: ' + $cqQFlagSites + ' (want 2)') }
     }
   } finally {
-    try { if (Test-Path -LiteralPath $cqDir) { Remove-Item -LiteralPath $cqDir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $cqDir) { Remove-Item -LiteralPath $cqDir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
   # ---------- D-5 (v4.6.13): cluster-color - the palette an image file really holds ----------
   # The blueprint's two criteria are the FIRST check below (a three-block fixture: cluster
@@ -3269,7 +3269,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
       }
     }
   } finally {
-    try { if (Test-Path -LiteralPath $d5Dir) { Remove-Item -LiteralPath $d5Dir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $d5Dir) { Remove-Item -LiteralPath $d5Dir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
     $d5Residual = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'dtx-d5-*' -Force -ErrorAction SilentlyContinue).Count
     if ($d5Residual -gt 0) { Write-Output ('      D-5 cleanup: ' + $d5Residual + ' temp dir(s) left behind') }
   }
@@ -3426,7 +3426,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     }
     Write-Output ('      D-1 sidecar pairs: ' + ($d1Pairs -join ' / '))
   } finally {
-    try { if (Test-Path -LiteralPath $d1Dir) { Remove-Item -LiteralPath $d1Dir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $d1Dir) { Remove-Item -LiteralPath $d1Dir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
 
   # X-07 (v4.9.1): the VISIBILITY CONTRACT. Screen-edge clipping is a first-class answer,
@@ -3567,7 +3567,7 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     } else {
       $x7JsonObj = $null
       $x7JsonLine = @([string]$x7ReadRun.Txt -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('{') }) | Select-Object -Last 1
-      try { $x7JsonObj = [string]$x7JsonLine | ConvertFrom-Json } catch { }
+      try { $x7JsonObj = [string]$x7JsonLine | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
       ST-Check 'e2e (X-07): read-text --json on a clipped region reports schemaVersion 4 with clipped=true, visibleRect.w=150 at the visible edge and offscreenPx.left=50' (
         ($x7ReadRun.Exit -eq 0) -and ($null -ne $x7JsonObj) -and
         ([int]$x7JsonObj.schemaVersion -eq 4) -and ([bool]$x7JsonObj.clipped) -and
@@ -3581,6 +3581,6 @@ function Invoke-SelftestFamily-WindowTargeting($Ctx) {
     Write-Output ('      X-07 visibility: virtual screen=(' + $x7VX + ',' + $x7VY + ') ' + $x7VW + 'x' + $x7VH +
       ' half-clip visible=' + $x7VisHalf.CW + 'x' + $x7VisHalf.CH + ' edges=' + $x7VisHalf.Edges)
   } finally {
-    try { if (Test-Path -LiteralPath $x7Dir) { Remove-Item -LiteralPath $x7Dir -Recurse -Force } } catch { }
+    try { if (Test-Path -LiteralPath $x7Dir) { Remove-Item -LiteralPath $x7Dir -Recurse -Force } } catch { <# best-effort: the path is already gone or momentarily locked #> }
   }
 }

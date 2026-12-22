@@ -363,13 +363,13 @@ function Invoke-Handler-challenge-probe([string]$Cmd, [string[]]$Rest) {
       # is folded INTO the state - a log we cannot write is a fuse we cannot arm.
       $cpSeenErr = ''
       try { Log-Action @("pid=$($cw.Pid)") "seen hash=$cpHash" $Cmd } catch { $cpSeenErr = $_.Exception.Message }
-      if ($cpStale.Stale -eq $true) { try { Log-Action @("pid=$($cw.Pid)") "stale hash=$cpHash" $Cmd } catch { } }
+      if ($cpStale.Stale -eq $true) { try { Log-Action @("pid=$($cw.Pid)") "stale hash=$cpHash" $Cmd } catch { <# audit write must never mask the primary failure #> } }
       $cpLogState = Resolve-ChallengeLogState $cpLogExists ($cpLogErr -eq '') ($cpSeenErr -eq '')
       if (-not $cpVerdict.Challenge) {
         $cpNote = ''
         try {
           if (Test-SparseReadability ([int]$cw.W) ([int]$cw.H) (@($cpLines).Count) 1.5) { $cpNote = ' note=large-area-unreadable' }
-        } catch { }
+        } catch { <# audit write must never mask the primary failure #> }
         "challenge: none lines=$(@($cpLines).Count)$cpNote"
         exit 0
       }

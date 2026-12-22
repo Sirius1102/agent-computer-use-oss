@@ -1413,7 +1413,7 @@ function Invoke-SelftestFamily-GateMeta($Ctx) {
       $g24OutTask = $g24Proc.StandardOutput.ReadToEndAsync()
       $g24ErrTask = $g24Proc.StandardError.ReadToEndAsync()
       if (-not $g24Proc.WaitForExit(10000)) {
-        try { $g24Proc.Kill() } catch { }
+        try { $g24Proc.Kill() } catch { <# best-effort: the process may already be gone #> }
         throw ('injected child timed out mode=' + $g24Arg)
       }
       $g24Out = [string]$g24OutTask.Result
@@ -1554,7 +1554,7 @@ function Invoke-SelftestFamily-GateMeta($Ctx) {
     $ccRuntimeSummary = 'runtime-probe-error=' + $_.Exception.Message
   } finally {
     foreach ($ccLease in @($ccRecoveryLease, $ccSecondLease, $ccFirstLease)) {
-      if ($null -ne $ccLease) { try { Complete-DtxCallTracking $ccLease 'selftest-cleanup' 1 'probe-cleanup' } catch { } }
+      if ($null -ne $ccLease) { try { Complete-DtxCallTracking $ccLease 'selftest-cleanup' 1 'probe-cleanup' } catch { <# best-effort: the resource is already released #> } }
     }
     [Console]::SetError($ccOldConsoleError)
     $ccErrorBuffer.Dispose()
@@ -1634,7 +1634,7 @@ exit 0
     $ccHolderProcess.Dispose(); $ccHolderProcess = $null
     $ccRecovery = & $ccStartWorker 'once' (Join-Path $ccFullKillRoot 'unused')
     $ccRecoveryProcess = $ccRecovery.Process
-    if (-not $ccRecoveryProcess.WaitForExit(15000)) { try { $ccRecoveryProcess.Kill() } catch { }; throw 'post-kill recovery invocation timed out' }
+    if (-not $ccRecoveryProcess.WaitForExit(15000)) { try { $ccRecoveryProcess.Kill() } catch { <# best-effort: the process may already be gone #> }; throw 'post-kill recovery invocation timed out' }
     $ccRecoveryExit = [int]$ccRecoveryProcess.ExitCode
     $ccRecoveryOut = [string]$ccRecovery.OutTask.Result
     $ccRecoveryErr = [string]$ccRecovery.ErrTask.Result
@@ -1658,7 +1658,7 @@ exit 0
     $ccKillSummary = 'strong-kill-error=' + $_.Exception.Message
   } finally {
     foreach ($ccProc in @($ccRecoveryProcess, $ccHolderProcess)) {
-      if ($null -ne $ccProc) { if (-not $ccProc.HasExited) { try { $ccProc.Kill(); [void]$ccProc.WaitForExit(5000) } catch { } }; try { $ccProc.Dispose() } catch { } }
+      if ($null -ne $ccProc) { if (-not $ccProc.HasExited) { try { $ccProc.Kill(); [void]$ccProc.WaitForExit(5000) } catch { <# best-effort: the process may already be gone #> } }; try { $ccProc.Dispose() } catch { <# best-effort: the process may already be gone #> } }
     }
     if ($ccKillOwned) {
       $ccFullKillRoot = [IO.Path]::GetFullPath($ccKillRoot)
@@ -1782,7 +1782,7 @@ exit 0
     $ccBoundarySummary = 'state-boundary-error=' + $_.Exception.Message
   } finally {
     if ($null -ne $ccLockStream) { $ccLockStream.Dispose() }
-    if ($null -ne $ccCorruptLease) { try { Complete-DtxCallTracking $ccCorruptLease 'selftest-cleanup' 1 'probe-cleanup' } catch { } }
+    if ($null -ne $ccCorruptLease) { try { Complete-DtxCallTracking $ccCorruptLease 'selftest-cleanup' 1 'probe-cleanup' } catch { <# best-effort: the resource is already released #> } }
     [Console]::SetError($ccBoundaryOldError)
     $ccBoundaryBuffer.Dispose()
     if ($ccBoundaryOwned) {
@@ -1833,7 +1833,7 @@ exit 0
   } catch {
     $ccDesktopSummary = 'desktop-isolation-error=' + $_.Exception.Message
   } finally {
-    foreach ($ccLease in @($ccOtherDesktopLease, $ccDefaultLease)) { if ($null -ne $ccLease) { try { Complete-DtxCallTracking $ccLease 'selftest-cleanup' 1 'probe-cleanup' } catch { } } }
+    foreach ($ccLease in @($ccOtherDesktopLease, $ccDefaultLease)) { if ($null -ne $ccLease) { try { Complete-DtxCallTracking $ccLease 'selftest-cleanup' 1 'probe-cleanup' } catch { <# best-effort: the resource is already released #> } } }
     [Console]::SetError($ccDesktopOldError)
     $ccDesktopBuffer.Dispose()
     if ($ccDesktopOwned) {

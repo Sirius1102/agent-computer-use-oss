@@ -15,6 +15,62 @@ function Invoke-SelftestFamily-DocsContract($Ctx) {
   $hLines = $Ctx['hLines']
   $src = [string]$Ctx['src']
 
+  $agentTools = @{}
+  foreach ($tool in @(Get-DesktopMcpTools)) { $agentTools[$tool.name] = $tool }
+  $agentState = @{ Latest = $null }
+  $wrongFrame = Invoke-DesktopMcpTool $agentState $agentTools 'click' ([pscustomobject]@{ observation_id = 'missing'; x = 0; y = 0 }) $null
+  $wrongFrameReceipt = $wrongFrame.content[0].text | ConvertFrom-Json
+  ST-Check 'unit (agent-mcp): act without a current observation is refused before input locking' (
+    $wrongFrame.isError -and $wrongFrameReceipt.status -eq 'no_input_sent' -and $wrongFrameReceipt.error -like 'Observation is stale*')
+  $unknownFlag = Invoke-DesktopMcpTool $agentState $agentTools 'observe' ([pscustomobject]@{ hwnd = '1'; force = $true }) $null
+  $unknownFlagReceipt = $unknownFlag.content[0].text | ConvertFrom-Json
+  ST-Check 'unit (agent-mcp): undeclared arguments are refused before reading or activating windows' (
+    $unknownFlag.isError -and $unknownFlagReceipt.status -eq 'no_input_sent' -and $unknownFlagReceipt.error -eq 'Unknown argument: force.')
+  $agentJsonOptions = Get-DesktopMcpJsonOptions
+  $isoString = '2031-02-03T04:05:06.789Z'
+  $agentWire = '{"id":"' + $isoString + '","params":{"arguments":{"text":"' + $isoString + '"}}}'
+  $agentMessage = ConvertFrom-Json -InputObject $agentWire @agentJsonOptions
+  if ($PSVersionTable.PSVersion.Major -le 5 -or $agentJsonOptions.ContainsKey('DateKind')) {
+    ST-Check 'unit (agent-mcp): ISO strings in request ids and literal input survive JSON decoding' (
+      $agentMessage.id -is [string] -and $agentMessage.id -ceq $isoString -and
+      $agentMessage.params.arguments.text -is [string] -and $agentMessage.params.arguments.text -ceq $isoString)
+  } else {
+    ST-Skip 'unit (agent-mcp): ISO strings in request ids and literal input survive JSON decoding' 'this PowerShell 7 build does not expose ConvertFrom-Json -DateKind'
+  }
+  $staleControl = Invoke-DesktopMcpTool $agentState $agentTools 'click_control' ([pscustomobject]@{ observation_id = 'missing'; name = 'Open' }) $null
+  $staleControlReceipt = $staleControl.content[0].text | ConvertFrom-Json
+  ST-Check 'unit (agent-mcp): named click also requires a current observation before input locking' (
+    $staleControl.isError -and $staleControlReceipt.status -eq 'no_input_sent' -and $staleControlReceipt.error -like 'Observation is stale*')
+  $frameBounds = @{ W = 200; H = 100 }
+  $cornerRegion = Get-DesktopMcpPointRegion $frameBounds 199 0
+  ST-Check 'unit (agent-mcp): the click region includes its point and clamps to the source window' (
+    (Test-DesktopMcpRegion $frameBounds $cornerRegion) -and $cornerRegion.X -eq 135 -and $cornerRegion.Y -eq 0 -and $cornerRegion.W -eq 65 -and $cornerRegion.H -eq 65 -and
+    -not (Test-DesktopMcpRegion $frameBounds @{ X = -1; Y = 0; W = 1; H = 1 }))
+  $regionBitmap = New-Object Drawing.Bitmap(200, 100)
+  try {
+    $originalPixels = Get-ContentPixelDigest $regionBitmap $cornerRegion
+    $regionBitmap.SetPixel(10, 10, [Drawing.Color]::Orange)
+    $unrelatedPixels = Get-ContentPixelDigest $regionBitmap $cornerRegion
+    $regionBitmap.SetPixel(199, 0, [Drawing.Color]::Orange)
+    $targetPixels = Get-ContentPixelDigest $regionBitmap $cornerRegion
+    ST-Check 'unit (agent-mcp): unrelated pixels preserve the click digest and a changed target pixel invalidates it' (
+      $originalPixels -ceq $unrelatedPixels -and $originalPixels -cne $targetPixels)
+  } finally { $regionBitmap.Dispose() }
+  $controlRect = @{ X = 18; Y = 20; W = 48; H = 14 }
+  $activeControl = @{ name = 'Open'; enabled = $true; visible = $true; window_rect = $controlRect }
+  $inactiveControl = @{ name = 'Open'; enabled = $false; visible = $true; window_rect = $controlRect }
+  $bothControls = Format-DesktopMcpControlMatches 'uia' @($activeControl, $activeControl) 'searched'
+  $oneActive = Format-DesktopMcpControlMatches 'uia' @($inactiveControl, $activeControl) 'searched'
+  ST-Check 'unit (agent-mcp): duplicate visible controls are ambiguous and a disabled control cannot be selected' (
+    $bothControls.status -ceq 'ambiguous' -and $bothControls.targetable_count -eq 2 -and
+    $oneActive.status -ceq 'unique' -and $oneActive.matches[0].enabled -eq $true -and $oneActive.match_count -eq 2)
+  $ocrControl = @{ name = 'Open'; enabled = $null; visible = $true; window_rect = $controlRect }
+  $ocrMatch = Format-DesktopMcpControlMatches 'ocr' @($ocrControl) 'searched'
+  $uiaFailure = Format-DesktopMcpControlMatches 'uia' @() 'unavailable'
+  ST-Check 'unit (agent-mcp): OCR exposes unknown enabled state and a provider failure is distinct from a no-match verdict' (
+    $ocrMatch.status -ceq 'unique' -and $null -eq $ocrMatch.matches[0].enabled -and
+    $uiaFailure.status -ceq 'unavailable')
+
   # ---------- unit: v1.5.7 help <command> - the page gets an index ----------
   $hNames = Get-HelpCommandNames $hLines
   ST-Check 'unit: the help index sees the commands (>= 55 entries, scan is not vacuous)' (@($hNames).Count -ge 55)
@@ -150,7 +206,7 @@ function Invoke-SelftestFamily-DocsContract($Ctx) {
   # screen - ...` is a section heading, but the index read it as a command called 'Taking' and
   # `help Taking` answered. Both directions are compared here, and the predicate is fed planted
   # copies first - a comparison whose failure mode is "silently agrees" is not evidence.
-  $capMeta = @('script', 'replay', 'selftest')
+  $capMeta = @('script', 'replay', 'selftest', 'agent-mcp')
   $capNames = @()
   foreach ($cg in @(Get-HashKeys $script:StHandlerGroups | Sort-Object)) {
     foreach ($cn in @($script:StHandlerGroups[$cg])) { $capNames += [string]$cn }

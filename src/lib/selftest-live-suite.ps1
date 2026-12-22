@@ -103,7 +103,7 @@ function Invoke-SelftestFamily-LiveSuite($Ctx) {
     $wsPid = 0
     [void][DT]::GetWindowThreadProcessId($wsFg, [ref]$wsPid)
     $wsProc = 'unknown'
-    try { $wsProc = (Get-Process -Id $wsPid -ErrorAction Stop).ProcessName } catch { }
+    try { $wsProc = (Get-Process -Id $wsPid -ErrorAction Stop).ProcessName } catch { <# optional probe: failure falls through to the next tier #> }
     $wsCur = New-Object DT+POINT
     [void][DT]::GetCursorPos([ref]$wsCur)
     Write-Output "      workshop: foreground pid=$wsPid proc='$wsProc' title='$([DT]::Text($wsFg))' cursor=$($wsCur.X),$($wsCur.Y) (actions.log only proves tool-originated activity - an actor using raw Win32/UIAutomation leaves no line here)"
@@ -556,7 +556,7 @@ $f.Controls.Add($lbl)
         ST-Check 'live: expect probe setup+run' $false
         Write-Output "      expect probe error: $($_.Exception.Message)"
       } finally {
-        if ($probeProc -and -not $probeProc.HasExited) { try { Stop-Process -Id $probeProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($probeProc -and -not $probeProc.HasExited) { try { Stop-Process -Id $probeProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $probeScript) { Remove-Item -LiteralPath $probeScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -675,7 +675,7 @@ $main.Add_MouseClick({
           return @{ Main = $pgMain; Popup = $pgPopupTitle; Flag = $pgFlag; Pid = $pgWantPid }
         }
         $pgStop = {
-          if ($script:pgProc -and -not $script:pgProc.HasExited) { try { Stop-Process -Id $script:pgProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($script:pgProc -and -not $script:pgProc.HasExited) { try { Stop-Process -Id $script:pgProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
           $script:pgProc = $null
         }
         $pgScriptRun = {
@@ -709,14 +709,14 @@ $main.Add_MouseClick({
         $pgAwaitAsync = {
           param($a, $boundSec)
           if (-not $a.Proc.WaitForExit([int]($boundSec * 1000))) {
-            try { Stop-Process -Id $a.Proc.Id -Force -ErrorAction SilentlyContinue } catch { }
+            try { Stop-Process -Id $a.Proc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }
             return @{ TimedOut = $true; Code = -1; Out = '' }
           }
           # A bounded WaitForExit returns once the process has exited, but with redirected
           # streams the exit code is only guaranteed after the unbounded call (which also
           # drains the async readers). Read it only after that, and refresh the handle.
-          try { $a.Proc.WaitForExit() } catch { }
-          try { $a.Proc.Refresh() } catch { }
+          try { $a.Proc.WaitForExit() } catch { <# best-effort: the process may already be gone #> }
+          try { $a.Proc.Refresh() } catch { <# best-effort: the process may already be gone #> }
           $pgO = if (Test-Path -LiteralPath $a.OutFile) { [System.IO.File]::ReadAllText($a.OutFile) } else { '' }
           $pgE = if (Test-Path -LiteralPath $a.ErrFile) { [System.IO.File]::ReadAllText($a.ErrFile) } else { '' }
           $pgCode = [int]$a.Proc.ExitCode
@@ -810,7 +810,7 @@ $main.Add_MouseClick({
         # OPS-7: cleanup is identity-based only. The fixture windows die with the
         # fixture PID, so this stops that PID and nothing else - there is no title sweep left
         # that could kill another run's fixture.
-        if ($script:pgProc -and -not $script:pgProc.HasExited) { try { Stop-Process -Id $script:pgProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($script:pgProc -and -not $script:pgProc.HasExited) { try { Stop-Process -Id $script:pgProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($f in $pgTmp) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
       }
 
@@ -827,10 +827,10 @@ $main.Add_MouseClick({
       # cannot do that - the first round of the reverse check called eleven 'orphans' that were
       # simply the previous round's presses.
       $p3LogStart = 0
-      try { $p3LogStart = @(Get-Content -LiteralPath $ActionLog -Encoding UTF8 -ErrorAction SilentlyContinue).Count } catch { }
+      try { $p3LogStart = @(Get-Content -LiteralPath $ActionLog -Encoding UTF8 -ErrorAction SilentlyContinue).Count } catch { <# optional probe: failure falls through to the next tier #> }
       try {
         $p3Old = Resolve-Window 'DTX-PressProbe'
-        if ($p3Old) { try { Stop-Process -Id $p3Old.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($p3Old) { try { Stop-Process -Id $p3Old.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $p3Script = Join-Path $env:TEMP ('dtx-press-' + [guid]::NewGuid().ToString('N') + '.ps1')
         [void]$p3Tmp.Add($p3Script)
         $p3Src = @'
@@ -951,7 +951,7 @@ $f.Add_MouseUp({
         $p3eDown = $false
         $p3eSw = [System.Diagnostics.Stopwatch]::StartNew()
         while ($p3eSw.Elapsed.TotalSeconds -lt 10) { if (Get-LeftButtonDown) { $p3eDown = $true; break }; Start-Sleep -Milliseconds 100 }
-        try { if ($p3Child -and -not $p3Child.HasExited) { Stop-Process -Id $p3Child.Id -Force -ErrorAction SilentlyContinue } } catch { }
+        try { if ($p3Child -and -not $p3Child.HasExited) { Stop-Process -Id $p3Child.Id -Force -ErrorAction SilentlyContinue } } catch { <# best-effort: the process may already be gone #> }
         Start-Sleep -Milliseconds 400
         $p3eStray = Get-LeftButtonDown
         $p3eOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $script:ToolEntryPath wins 2>&1 | Out-String
@@ -982,7 +982,7 @@ $f.Add_MouseUp({
         # 2) the window must be scoped to this round (see $p3LogStart), or the previous round's
         #    perfectly-paired presses are reported as orphans.
         $p3Round = @()
-        try { $p3Round = @(Get-Content -LiteralPath $ActionLog -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Skip $p3LogStart) } catch { }
+        try { $p3Round = @(Get-Content -LiteralPath $ActionLog -Encoding UTF8 -ErrorAction SilentlyContinue | Select-Object -Skip $p3LogStart) } catch { <# optional probe: failure falls through to the next tier #> }
         $p3DownIds = New-Object System.Collections.ArrayList
         foreach ($p3l2 in $p3Round) {
           if ($p3l2.Contains('button=DOWN') -and ($p3l2 -match 'id=(p\d+-\d+)')) { [void]$p3DownIds.Add($Matches[1]) }
@@ -998,10 +998,10 @@ $f.Add_MouseUp({
         ST-Check 'live: press trio setup+run' $false
         Write-Output "      press trio error: $($_.Exception.Message)"
       } finally {
-        if ($p3Child -and -not $p3Child.HasExited) { try { Stop-Process -Id $p3Child.Id -Force -ErrorAction SilentlyContinue } catch { } }
-        if ($p3Proc -and -not $p3Proc.HasExited) { try { Stop-Process -Id $p3Proc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($p3Child -and -not $p3Child.HasExited) { try { Stop-Process -Id $p3Child.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+        if ($p3Proc -and -not $p3Proc.HasExited) { try { Stop-Process -Id $p3Proc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $p3Left = Resolve-Window 'DTX-PressProbe'
-        if ($p3Left) { try { Stop-Process -Id $p3Left.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($p3Left) { try { Stop-Process -Id $p3Left.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         # whatever happened above, the OWNER is never left holding a button
         if (Get-LeftButtonDown) {
           Invoke-LeftPress $false
@@ -1024,7 +1024,7 @@ $f.Add_MouseUp({
       try {
         $fPaint = [string]::Join('', @([char]0x5B9A, [char]0x4F4D, [char]0x515C, [char]0x5E95))
         $fOld = Resolve-Window 'DTX-FindProbe'
-        if ($fOld) { try { Stop-Process -Id $fOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($fOld) { try { Stop-Process -Id $fOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $fFixScript = Join-Path $env:TEMP ('dtx-find-' + [guid]::NewGuid().ToString('N') + '.ps1')
         [void]$fFindTmp.Add($fFixScript)
         $fSrc = @'
@@ -1138,9 +1138,9 @@ $form.Add_Paint({
         ST-Check 'live: find composite locator setup+run' $false
         Write-Output "      find composite error: $($_.Exception.Message)"
       } finally {
-        if ($fFindProc -and -not $fFindProc.HasExited) { try { Stop-Process -Id $fFindProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($fFindProc -and -not $fFindProc.HasExited) { try { Stop-Process -Id $fFindProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $fLeft = Resolve-Window 'DTX-FindProbe'
-        if ($fLeft) { try { Stop-Process -Id $fLeft.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($fLeft) { try { Stop-Process -Id $fLeft.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($f in $fFindTmp) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
       }
 
@@ -1158,7 +1158,7 @@ $form.Add_Paint({
       $chTmp = New-Object System.Collections.ArrayList
       try {
         $chOld = Resolve-Window 'DTX-ChalProbe'
-        if ($chOld) { try { Stop-Process -Id $chOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 400 }
+        if ($chOld) { try { Stop-Process -Id $chOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 400 }
         $chScript = Join-Path $env:TEMP ('dtx-chal-' + [guid]::NewGuid().ToString('N') + '.ps1')
         [void]$chTmp.Add($chScript)
         $chSrc = @'
@@ -1221,7 +1221,7 @@ $form.Add_MouseClick({
           return $chw
         }
         $chStop = {
-          if ($script:chProc -and -not $script:chProc.HasExited) { try { Stop-Process -Id $script:chProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($script:chProc -and -not $script:chProc.HasExited) { try { Stop-Process -Id $script:chProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
           $script:chProc = $null
         }
         $chActCount = {
@@ -1290,9 +1290,9 @@ $form.Add_MouseClick({
         ST-Check 'live: challenge-probe setup+run' $false
         Write-Output "      challenge probe error: $($_.Exception.Message)"
       } finally {
-        if ($script:chProc -and -not $script:chProc.HasExited) { try { Stop-Process -Id $script:chProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($script:chProc -and -not $script:chProc.HasExited) { try { Stop-Process -Id $script:chProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $chLeft = Resolve-Window 'DTX-ChalProbe'
-        if ($chLeft) { try { Stop-Process -Id $chLeft.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($chLeft) { try { Stop-Process -Id $chLeft.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($f in $chTmp) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
       }
 
@@ -1324,7 +1324,7 @@ $form.Add_MouseClick({
         'DTX-CLIP-NORMALIZED' | & "$env:SystemRoot\System32\clip.exe"
         $stepGuard.Written = $true
         $swOld = Resolve-Window 'DTX-StepProbe'
-        if ($swOld) { try { Stop-Process -Id $swOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($swOld) { try { Stop-Process -Id $swOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $sAlpha = 'ACDEFHJKLMNPRTUVWXY'
         $sRnd = ''
         1..6 | ForEach-Object { $sRnd += $sAlpha[(Get-Random -Maximum $sAlpha.Length)] }
@@ -1528,7 +1528,7 @@ $fxTimer.Start()
         $tbName = ''
         foreach ($el in (Uia-WalkAll $sRoots.Roots)) {
           $nmEl = ''
-          try { $nmEl = $el.Current.Name } catch { }
+          try { $nmEl = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($nmEl -like ($payType + '*')) { $tbName = $nmEl; break }
         }
         $wantSeq = $payType + $payFile + $payKeys
@@ -1553,7 +1553,7 @@ $fxTimer.Start()
         $tbName2 = ''
         foreach ($el in (Uia-WalkAll (Uia-Roots (Resolve-Window 'DTX-StepProbe')).Roots)) {
           $nmEl2 = ''
-          try { $nmEl2 = $el.Current.Name } catch { }
+          try { $nmEl2 = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($nmEl2 -like ($payType + '*')) { $tbName2 = $nmEl2; break }
         }
         ST-Check 'live: --needle carries a payload that starts with -- into the window (UIA byte-exact)' (
@@ -1605,7 +1605,7 @@ $fxTimer.Start()
           (@('ok', 'skipped') -ccontains $stepGuardOutcome))
         Write-Output ('      step probe clipboard guard: verdict=[' + $(if ($stepGuard) { [string]$stepGuard.Verdict } else { '(no guard object)' }) + '] written=' +
           $(if ($stepGuard) { [string]$stepGuard.Written } else { '-' }) + '] outcome=' + $stepGuardOutcome + ' restore=[' + $stepGuardNote + ']')
-        if ($stepProc -and -not $stepProc.HasExited) { try { Stop-Process -Id $stepProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($stepProc -and -not $stepProc.HasExited) { try { Stop-Process -Id $stepProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($tf in $stepTmpFiles) { if (Test-Path -LiteralPath $tf) { Remove-Item -LiteralPath $tf -Force -ErrorAction SilentlyContinue } }
       }
       # G-20 self-clean / cross-round residue: residue accounting for what of MY fixture is still on the machine
@@ -1625,7 +1625,7 @@ $fxTimer.Start()
       $menuScript = Join-Path $env:TEMP ('dtx-menu-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $moOld = Resolve-Window 'DTX-MenuProbe'
-        if ($moOld) { try { Stop-Process -Id $moOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($moOld) { try { Stop-Process -Id $moOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $moSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -1672,7 +1672,7 @@ $f.Location = New-Object System.Drawing.Point(120, 1150)
         ST-Check 'live: menu probe setup+run' $false
         Write-Output "      menu probe error: $($_.Exception.Message)"
       } finally {
-        if ($menuProc -and -not $menuProc.HasExited) { try { Stop-Process -Id $menuProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($menuProc -and -not $menuProc.HasExited) { try { Stop-Process -Id $menuProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $menuScript) { Remove-Item -LiteralPath $menuScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -1758,7 +1758,7 @@ $f.Location = New-Object System.Drawing.Point(120, 1150)
         try {
           [System.Windows.Forms.Clipboard]::Clear()
           Write-Output ("      user clipboard put back: " + (Restore-ClipboardState $clipBeforeTest))
-        } catch { }
+        } catch { <# best-effort: prior clipboard content is not recoverable here #> }
         if (Test-Path -LiteralPath $qxF) { Remove-Item -LiteralPath $qxF -Force -ErrorAction SilentlyContinue }
       }
 
@@ -1771,7 +1771,7 @@ $f.Location = New-Object System.Drawing.Point(120, 1150)
       $verScript = Join-Path $env:TEMP ('dtx-verify-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $voOld = Resolve-Window 'DTX-VerifyProbe'
-        if ($voOld) { try { Stop-Process -Id $voOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($voOld) { try { Stop-Process -Id $voOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $voSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -1814,7 +1814,7 @@ $tb.Size = New-Object System.Drawing.Size(620, 180)
         $vName = ''
         foreach ($el in (Uia-WalkAll $vRoots.Roots)) {
           $nmV = ''
-          try { $nmV = $el.Current.Name } catch { }
+          try { $nmV = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
           if ($nmV -like '*QXVERIFY*') { $vName = $nmV; break }
         }
         ST-Check 'live: the confusion-prone payload really landed (UIA Name byte-exact)' ($vName -ceq $vPay)
@@ -1829,7 +1829,7 @@ $tb.Size = New-Object System.Drawing.Size(620, 180)
         ST-Check 'live: verify probe setup+run' $false
         Write-Output "      verify probe error: $($_.Exception.Message)"
       } finally {
-        if ($verProc -and -not $verProc.HasExited) { try { Stop-Process -Id $verProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($verProc -and -not $verProc.HasExited) { try { Stop-Process -Id $verProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $verScript) { Remove-Item -LiteralPath $verScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -1850,7 +1850,7 @@ $tb.Size = New-Object System.Drawing.Size(620, 180)
       $mpScript = Join-Path $env:TEMP ('dtx-mask-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $moOld = Resolve-Window 'DTX-MaskProbe'
-        if ($moOld) { try { Stop-Process -Id $moOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($moOld) { try { Stop-Process -Id $moOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $moSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -2027,7 +2027,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
           $jTxt = ''
           if (Test-Path -LiteralPath $jOut) { $jTxt = [IO.File]::ReadAllText($jOut).Trim() }
           $jObj = $null
-          try { $jObj = $jTxt | ConvertFrom-Json } catch { }
+          try { $jObj = $jTxt | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
           $jKeys = ''
           if ($jObj) { $jKeys = (@($jObj.PSObject.Properties.Name | Sort-Object) -join ',') }
           ST-Check 'live: read-text --json top-level key set matches the pinned contract end to end' (
@@ -2040,7 +2040,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
           $jTxt2 = ''
           if (Test-Path -LiteralPath $jOut2) { $jTxt2 = [IO.File]::ReadAllText($jOut2).Trim() }
           $jObj2 = $null
-          try { $jObj2 = $jTxt2 | ConvertFrom-Json } catch { }
+          try { $jObj2 = $jTxt2 | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> }
           $jKeys2 = ''
           if ($jObj2) { $jKeys2 = (@($jObj2.PSObject.Properties.Name | Sort-Object) -join ',') }
           # a miss yields an ERROR line, never an object: that must show up as RED
@@ -2075,7 +2075,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
             $ptLvTxt = ''
             if (Test-Path -LiteralPath $ptLvOut) { $ptLvTxt = [IO.File]::ReadAllText($ptLvOut) }
             $ptLvObj = $null
-            try { $ptLvObj = Import-PtProfile $ptLvProf 'pt-anchor' } catch { }
+            try { $ptLvObj = Import-PtProfile $ptLvProf 'pt-anchor' } catch { <# measured probe: a failure lands in the check below #> }
             $ptLvPid = -1
             $ptLvAnch = @()
             $ptLvHit = $null
@@ -2124,7 +2124,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
         ST-Check 'live: mask probe setup+run' $false
         Write-Output "      mask probe error: $($_.Exception.Message)"
       } finally {
-        if ($mpProc -and -not $mpProc.HasExited) { try { Stop-Process -Id $mpProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($mpProc -and -not $mpProc.HasExited) { try { Stop-Process -Id $mpProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $mpScript) { Remove-Item -LiteralPath $mpScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -2144,7 +2144,7 @@ $lbl.ForeColor = [System.Drawing.Color]::Black
       $fpRes = Join-Path $env:TEMP 'dtx-flagprobe-click.txt'
       try {
         $fpOld = Resolve-Window 'DTX-FlagProbe'
-        if ($fpOld) { try { Stop-Process -Id $fpOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 400 }
+        if ($fpOld) { try { Stop-Process -Id $fpOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 400 }
         $fpSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -2248,7 +2248,7 @@ $lblB.Add_MouseDown({ [System.IO.File]::WriteAllText(($env:TEMP + '\dtx-flagprob
               Start-Sleep -Milliseconds 8
             }
             if (-not $pD.WaitForExit(15000)) {
-              try { Stop-Process -Id $pD.Id -Force -ErrorAction SilentlyContinue } catch { }
+              try { Stop-Process -Id $pD.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }
               [void]$pD.WaitForExit(5000)
             }
             $swD.Stop()
@@ -2256,7 +2256,7 @@ $lblB.Add_MouseDown({ [System.IO.File]::WriteAllText(($env:TEMP + '\dtx-flagprob
             $code = $pD.ExitCode
             try { $outTxt = $outTask.Result + $errTask.Result } catch { $outTxt = '' }
           } finally {
-            if ($null -ne $pD) { try { $pD.Dispose() } catch { } }
+            if ($null -ne $pD) { try { $pD.Dispose() } catch { <# best-effort: the process may already be gone #> } }
           }
           $waitSec = -1.0
           if ($arrived -ge 0) { $waitSec = $endSec - $arrived }
@@ -2340,7 +2340,7 @@ $tm.Start()
         $x04MarkerTxt = ''; $x04MarkerBefore = $true; $x04Gone = $false; $x04MainAlive = $false; $x04Err = ''
         try {
           $x04Stale = Resolve-Window 'DTX-X04-M'
-          if ($null -ne $x04Stale) { try { Stop-Process -Id $x04Stale.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 400 }
+          if ($null -ne $x04Stale) { try { Stop-Process -Id $x04Stale.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 400 }
           if (Test-Path -LiteralPath $x04Marker) { Remove-Item -LiteralPath $x04Marker -Force }
           [System.IO.File]::WriteAllText($x04Script, $x04Src, (New-Object System.Text.UTF8Encoding($false)))
           $x04Proc = Start-Process powershell -ArgumentList (Format-StProcArgs @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $x04Script)) -PassThru
@@ -2378,7 +2378,7 @@ $tm.Start()
           $x04MainNow = Resolve-Window 'DTX-X04-M'
           $x04MainAlive = ($null -ne $x04MainNow) -and ([int64]([IntPtr](Get-OptValue $x04MainNow 'Handle')) -eq $x04MainH)
         } catch { $x04Err = $_.Exception.Message } finally {
-          if ($null -ne $x04Proc) { try { Stop-Process -Id $x04Proc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($null -ne $x04Proc) { try { Stop-Process -Id $x04Proc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
           if (Test-Path -LiteralPath $x04Script) { Remove-Item -LiteralPath $x04Script -Force -ErrorAction SilentlyContinue }
           if (Test-Path -LiteralPath $x04Marker) { Remove-Item -LiteralPath $x04Marker -Force -ErrorAction SilentlyContinue }
           Start-Sleep -Milliseconds 300
@@ -2476,8 +2476,8 @@ $f2.BackColor = [System.Drawing.Color]::RosyBrown
         ST-Check 'live: v1.5.5 flag-reachability probe setup+run' $false
         Write-Output "      flag reachability error: $($_.Exception.Message)"
       } finally {
-        if ($anProc -and -not $anProc.HasExited) { try { Stop-Process -Id $anProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-        if ($fpProc -and -not $fpProc.HasExited) { try { Stop-Process -Id $fpProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($anProc -and -not $anProc.HasExited) { try { Stop-Process -Id $anProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+        if ($fpProc -and -not $fpProc.HasExited) { try { Stop-Process -Id $fpProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         foreach ($fpT in @($fpScript, $anScript, $fpRes)) { if (Test-Path -LiteralPath $fpT) { Remove-Item -LiteralPath $fpT -Force -ErrorAction SilentlyContinue } }
       }
 
@@ -2495,7 +2495,7 @@ $f2.BackColor = [System.Drawing.Color]::RosyBrown
       $apScript = Join-Path $env:TEMP ('dtx-act-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $apOld = Resolve-Window 'DTX-ActA'
-        if ($apOld) { try { Stop-Process -Id $apOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+        if ($apOld) { try { Stop-Process -Id $apOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
         $apSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -2869,9 +2869,9 @@ $staged = & $stageLoop
           Write-Output "      activation probe error: $($_.Exception.Message)"
         }
       } finally {
-        if ($apProc -and -not $apProc.HasExited) { try { Stop-Process -Id $apProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($apProc -and -not $apProc.HasExited) { try { Stop-Process -Id $apProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $apLeft = Resolve-Window 'DTX-ActB'
-        if ($apLeft) { try { Stop-Process -Id $apLeft.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($apLeft) { try { Stop-Process -Id $apLeft.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $apScript) { Remove-Item -LiteralPath $apScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -2885,7 +2885,7 @@ $staged = & $stageLoop
       $gfxScript = Join-Path $env:TEMP ('dtx-gfx-' + [guid]::NewGuid().ToString('N') + '.ps1')
       try {
         $gOld = Resolve-Window 'DTX-GfxProbe'
-        if ($gOld) { try { Stop-Process -Id $gOld.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 400 }
+        if ($gOld) { try { Stop-Process -Id $gOld.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 400 }
         $gSrc = @'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -2939,7 +2939,7 @@ $f.TopMost = $true
         ST-Check 'live: guard phase tests run' $false
         Write-Output "      guard phase error: $($_.Exception.Message)"
       } finally {
-        if ($gfxProc -and -not $gfxProc.HasExited) { try { Stop-Process -Id $gfxProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($gfxProc -and -not $gfxProc.HasExited) { try { Stop-Process -Id $gfxProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $gfxScript) { Remove-Item -LiteralPath $gfxScript -Force -ErrorAction SilentlyContinue }
       }
 
@@ -3031,7 +3031,7 @@ $Main.Add_Activated({
         [System.IO.File]::WriteAllText($popScript, $popSrc, (New-Object System.Text.UTF8Encoding($false)))
         foreach ($mode in @('transparent', 'opaque')) {
           $stale = Resolve-Window 'DTX-PopupProbe'
-          if ($stale) { try { Stop-Process -Id $stale.Pid -Force -ErrorAction SilentlyContinue } catch { }; Start-Sleep -Milliseconds 500 }
+          if ($stale) { try { Stop-Process -Id $stale.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }; Start-Sleep -Milliseconds 500 }
           $popProc = Start-Process powershell -ArgumentList (Format-StProcArgs @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $popPathT, '-Mode', $mode)) -WindowStyle Hidden -PassThru
           $pwin = $null
           $pSw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -3051,7 +3051,7 @@ $Main.Add_Activated({
           $fgPostPop = [DT]::GetForegroundWindow()
           $pRoots = Uia-Roots (Resolve-Window 'DTX-PopupProbe')
           $pName = ''
-          foreach ($el in (Uia-WalkAll $pRoots.Roots)) { $nmP = ''; try { $nmP = $el.Current.Name } catch { }; if ($nmP -like '*QXPOP-*') { $pName = $nmP; break } }
+          foreach ($el in (Uia-WalkAll $pRoots.Roots)) { $nmP = ''; try { $nmP = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }; if ($nmP -like '*QXPOP-*') { $pName = $nmP; break } }
           if ($mode -eq 'transparent') {
             ST-Check 'live: a click-through tooltip on top does NOT warn and the payload lands byte-exact' (
               $pCode -eq 0 -and $pName -ceq $pay -and $pOut -notmatch 'same-process popup')
@@ -3062,18 +3062,18 @@ $Main.Add_Activated({
               $pCode -eq 1 -and $pOut -match 'same-process popup' -and $pOut -match 'NOT confirmed changed')
           }
           Write-Output ("      popup probe ($mode): exit=$pCode landed=[" + $pName + "] out=" + (($pOut.Trim() -split "`r?`n" | Select-Object -Last 1)))
-          if ($popProc -and -not $popProc.HasExited) { try { Stop-Process -Id $popProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($popProc -and -not $popProc.HasExited) { try { Stop-Process -Id $popProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         }
       } catch {
         ST-Check 'live: popup probe setup+run' $false
         Write-Output "      popup probe error: $($_.Exception.Message)"
       } finally {
-        if ($popProc -and -not $popProc.HasExited) { try { Stop-Process -Id $popProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($popProc -and -not $popProc.HasExited) { try { Stop-Process -Id $popProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         if (Test-Path -LiteralPath $popScript) { Remove-Item -LiteralPath $popScript -Force -ErrorAction SilentlyContinue }
         $strag = Resolve-Window 'DTX-PopupProbe'
-        if ($strag) { try { Stop-Process -Id $strag.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($strag) { try { Stop-Process -Id $strag.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         $strag2 = Resolve-Window 'DTX-PopupLayer'
-        if ($strag2) { try { Stop-Process -Id $strag2.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($strag2) { try { Stop-Process -Id $strag2.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       }
 
       # ocr-cap: the read-only threshold view must report a live engine limit.
@@ -3096,7 +3096,7 @@ $Main.Add_Activated({
         $covTitle = 'DTX-OccCover'
         foreach ($tt in @($tgtTitle, $covTitle)) {
           $sw0 = Resolve-Window $tt
-          if ($sw0) { try { Stop-Process -Id $sw0.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($sw0) { try { Stop-Process -Id $sw0.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
         }
         Start-Sleep -Milliseconds 400
         $tScript = Join-Path $env:TEMP ('dtx-occt-' + [guid]::NewGuid().ToString('N') + '.ps1')
@@ -3268,7 +3268,7 @@ while ($true) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Mil
         $oJOb = $null
         foreach ($jl in ($oTxJ -split "`r?`n")) {
           $sl = $jl.Trim()
-          if ($sl.StartsWith('{')) { try { $oJOb = $sl | ConvertFrom-Json } catch { } }
+          if ($sl.StartsWith('{')) { try { $oJOb = $sl | ConvertFrom-Json } catch { <# optional parse: a non-JSON payload stays unset by design #> } }
         }
         $oJPid = ''
         $oJCovN = 0
@@ -3326,7 +3326,7 @@ while ($true) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Mil
 
         # item 9 (sidecar staleness): capture the target, move it >= 50px,
         # then imgclick --dry must FAIL with old/new origins; --stale-ok passes.
-        try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { }
+        try { Stop-Process -Id $cProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> }
         Start-Sleep -Milliseconds 500
         $stPath = Join-Path $OutDir ('st-occ-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.png')
         [void]$occTmp.Add($stPath); [void]$occTmp.Add($stPath + '.map.txt')
@@ -3365,8 +3365,8 @@ while ($true) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Mil
         ST-Check 'live: occlusion selftest setup+run' $false
         Write-Output "      occlusion selftest error: $($_.Exception.Message)"
       } finally {
-        foreach ($pr in @($occTProcs)) { try { if ($pr -and -not $pr.HasExited) { Stop-Process -Id $pr.Id -Force -ErrorAction SilentlyContinue } } catch { } }
-        foreach ($fp in @($occTmp)) { try { if (Test-Path -LiteralPath $fp) { Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue } } catch { } }
+        foreach ($pr in @($occTProcs)) { try { if ($pr -and -not $pr.HasExited) { Stop-Process -Id $pr.Id -Force -ErrorAction SilentlyContinue } } catch { <# best-effort: the process may already be gone #> } }
+        foreach ($fp in @($occTmp)) { try { if (Test-Path -LiteralPath $fp) { Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue } } catch { <# best-effort: the process may already be gone #> } }
       }
 
       # BOM introduction anchor (v1.5.0 fix round): FIXED history objects
@@ -3474,7 +3474,7 @@ while ($true) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Mil
     # the owner's browser on every live round; those numbers are recorded once in the
     # iteration log instead.
     $awL = $null
-    try { $awL = Resolve-Window 'Chrome' } catch { }
+    try { $awL = Resolve-Window 'Chrome' } catch { <# optional probe: failure falls through to the next tier #> }
     if (-not $awL) {
       ST-Skip 'live: a11y depth knob and page-content reachability' 'no Chrome window on this desktop right now - nothing to measure'
     } else {
@@ -3558,7 +3558,7 @@ $b2.SetBounds(20, 100, 150, 60)
           ST-Check 'live: uia-find literal Name fixture case setup+run' $false
           Write-Output "      literal name fixture error: $($_.Exception.Message)"
         } finally {
-          if ($uFixProc -and -not $uFixProc.HasExited) { try { Stop-Process -Id $uFixProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+          if ($uFixProc -and -not $uFixProc.HasExited) { try { Stop-Process -Id $uFixProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
           if (Test-Path -LiteralPath $uFixScript) { Remove-Item -LiteralPath $uFixScript -Force -ErrorAction SilentlyContinue }
         }
         Write-Output "      real-page reachability (recorded once, not a permanent case): sampled Button Names now = [$($aDeep.Sample)]"
@@ -3817,12 +3817,12 @@ $f.Add_Shown({ [void]$tb.Focus() })
         (@('ok', 'skipped') -ccontains $rcpGuardOutcome))
       Write-Output ('      paste receipt clipboard guard: verdict=[' + $(if ($rcpGuard) { [string]$rcpGuard.Verdict } else { '(no guard object)' }) + '] written=' +
         $(if ($rcpGuard) { [string]$rcpGuard.Written } else { '-' }) + '] outcome=' + $rcpGuardOutcome + ' restore=[' + $rcpGuardNote + ']')
-      if ($frProc -and -not $frProc.HasExited) { try { Stop-Process -Id $frProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-      if ($nfProc -and -not $nfProc.HasExited) { try { Stop-Process -Id $nfProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-      if ($shProc -and -not $shProc.HasExited) { try { Stop-Process -Id $shProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+      if ($frProc -and -not $frProc.HasExited) { try { Stop-Process -Id $frProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+      if ($nfProc -and -not $nfProc.HasExited) { try { Stop-Process -Id $nfProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+      if ($shProc -and -not $shProc.HasExited) { try { Stop-Process -Id $shProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       foreach ($fl in @('DTX-FoldProbe', 'DTX-NoFold', 'DTX-ShowProbe')) {
         $lf = Resolve-Window $fl
-        if ($lf) { try { Stop-Process -Id $lf.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($lf) { try { Stop-Process -Id $lf.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       }
       foreach ($ft in $rcpTmp) { if (Test-Path -LiteralPath $ft) { Remove-Item -LiteralPath $ft -Force -ErrorAction SilentlyContinue } }
     }
@@ -3956,11 +3956,11 @@ $gaTimer.Start()
       ST-Check 'live: paste occlusion gate fixture block setup+run' $false
       Write-Output "      paste occlusion gate error: $($_.Exception.Message)"
     } finally {
-      if ($gnProc -and -not $gnProc.HasExited) { try { Stop-Process -Id $gnProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
-      if ($gaProc -and -not $gaProc.HasExited) { try { Stop-Process -Id $gaProc.Id -Force -ErrorAction SilentlyContinue } catch { } }
+      if ($gnProc -and -not $gnProc.HasExited) { try { Stop-Process -Id $gnProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
+      if ($gaProc -and -not $gaProc.HasExited) { try { Stop-Process -Id $gaProc.Id -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       foreach ($gl in @('DTX-GateNoFold', 'DTX-GateAnim')) {
         $gwin = Resolve-Window $gl
-        if ($gwin) { try { Stop-Process -Id $gwin.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+        if ($gwin) { try { Stop-Process -Id $gwin.Pid -Force -ErrorAction SilentlyContinue } catch { <# best-effort: the process may already be gone #> } }
       }
       foreach ($gt in $gateTmp) { if (Test-Path -LiteralPath $gt) { Remove-Item -LiteralPath $gt -Force -ErrorAction SilentlyContinue } }
     }
@@ -4056,7 +4056,7 @@ $gaTimer.Start()
   try {
     if (-not $q2G4.Started) { $q2Gate4 = 'clipboard guard refused the normalization write: ' + [string]$q2G4.Verdict; throw $q2Gate4 }
     $q2Box.seq = @($q2Box.seq) + 'write'; $q2G4.Written = $true
-  } catch { } finally { $q2N4 = Stop-LiveClipboardGuard $q2G4 }
+  } catch { <# negative leg: the throw is the assertion #> } finally { $q2N4 = Stop-LiveClipboardGuard $q2G4 }
   $q2Seq4 = (@($q2Box.seq) -join ',')
   $q2Restore4 = [int]$q2Box.restore
   $q2Box = @{ save = 0; verdict = 0; restore = 0; restored = $null; seq = @(); snapshot = $q2Snap; verdictText = 'unknown - the clipboard could not be read (injected: access denied); a write would need --replace-clipboard'; restoreText = 'MUST-NOT-RUN' }
@@ -4065,7 +4065,7 @@ $gaTimer.Start()
   try {
     if (-not $q2G5.Started) { throw 'refused' }
     $q2Box.seq = @($q2Box.seq) + 'write'; $q2G5.Written = $true
-  } catch { } finally { $q2N5 = Stop-LiveClipboardGuard $q2G5 }
+  } catch { <# negative leg: the throw is the assertion #> } finally { $q2N5 = Stop-LiveClipboardGuard $q2G5 }
   $q2Seq5 = (@($q2Box.seq) -join ',')
   $q2Restore5 = [int]$q2Box.restore
   ST-Check 'unit (INC-02): a clipboard the tool cannot put back - unknown formats, or a clipboard it could not read - refuses the write, never writes, never restores and hands the verdict to the gate as the reason' (

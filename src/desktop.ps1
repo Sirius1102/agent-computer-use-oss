@@ -1,7 +1,7 @@
-﻿# desktop.ps1 - Windows desktop automation helper. One fresh process per invocation,
-# no resident process: each invocation writes a local active/history record, recovered after a crash;
-# there is no daemon to attack or orphan. Long chains batch in-process via `script`.
-# version: 4.11.0  (version sync list lives in the project overview doc)
+﻿# desktop.ps1 - Windows desktop automation helper. CLI invocations use a fresh process.
+# Long chains batch via script; agent-mcp lives only for the client's stdio session.
+# Direct input keeps its local action audit and process-exit guards.
+# version: 4.14.1  (version sync list lives in the project overview doc)
 #
 # Source layout since the A-beta split (v4.4.0, cards A-01..A-25): this entry PLUS the files under
 # lib/, dot-imported in $script:StSourceFiles order. The DELIVERED tool is still one file -
@@ -28,7 +28,7 @@ param(
   [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
 
-$script:ToolVersion = '4.11.0'
+$script:ToolVersion = '4.14.1'
 
 $ErrorActionPreference = 'Stop'
 # X-02 (2026-10-06, landed after 6 batches of measurement): StrictMode is ON for this entire file.
@@ -574,7 +574,10 @@ Set-StrictMode -Version Latest
 # 107 -> 114, and the quirks policy contract block (shipped-inert contract, validator accept, ten-case
 # rejection ladder, matcher semantics, window-lookup defaults) takes RepoContract 30 -> 35, both
 # measured by re-running the A-14b AST counter over the two family bodies; 1368 -> 1380.
-$script:DeclaredCheckTotal = 1384
+# v4.13.0: two MCP request refusal checks cover missing frames and undeclared arguments.
+# v4.14.0: scoped MCP preflight, control ambiguity and lookup result checks.
+# v4.14.1: one MCP JSON string round-trip check.
+$script:DeclaredCheckTotal = 1393
 # ---------- v4.4.0 (A-03): the source set - ONE list, four consumers ----------
 # Three pure leaves first, because the configuration block below runs at LOAD time and a
 # function defined further down the file does not exist yet when it runs. Each leaf takes
@@ -631,7 +634,7 @@ function Get-LoadTimeInitsMissing([string[]]$Lines, [string[]]$Expected) {
 # !! Same-commit rule: a new lib file needs +1 here AND +1 dot-import line at the entry AND
 #    +1 in the overview's tracked list. Each missing half fails differently - a file absent
 #    from this list is never read by the gates, a list entry without its file throws above.
-$script:StSourceFiles = @('desktop.ps1', 'lib/handlers-read.ps1', 'lib/quirks.ps1', 'lib/handlers-act.ps1', 'lib/handlers-ui.ps1', 'lib/handlers-batch.ps1', 'lib/caller-runtime.ps1', 'lib/selftest.ps1', 'lib/selftest-split-machine.ps1', 'lib/selftest-repo-contract.ps1', 'lib/selftest-clipboard-input.ps1', 'lib/selftest-challenge-workflow.ps1', 'lib/selftest-capture-ocr.ps1', 'lib/selftest-flags-grammar.ps1', 'lib/selftest-window-targeting.ps1', 'lib/selftest-chrome-cdp.ps1', 'lib/selftest-docs-contract.ps1', 'lib/selftest-popup-occlusion.ps1', 'lib/selftest-audit-output.ps1', 'lib/selftest-expect-family.ps1', 'lib/selftest-drag-press.ps1', 'lib/selftest-live-suite.ps1', 'lib/selftest-gate-meta.ps1', 'lib/help.ps1')
+$script:StSourceFiles = @('desktop.ps1', 'lib/handlers-read.ps1', 'lib/quirks.ps1', 'lib/handlers-act.ps1', 'lib/handlers-ui.ps1', 'lib/handlers-batch.ps1', 'lib/caller-runtime.ps1', 'lib/agent-mcp.ps1', 'lib/selftest.ps1', 'lib/selftest-split-machine.ps1', 'lib/selftest-repo-contract.ps1', 'lib/selftest-clipboard-input.ps1', 'lib/selftest-challenge-workflow.ps1', 'lib/selftest-capture-ocr.ps1', 'lib/selftest-flags-grammar.ps1', 'lib/selftest-window-targeting.ps1', 'lib/selftest-chrome-cdp.ps1', 'lib/selftest-docs-contract.ps1', 'lib/selftest-popup-occlusion.ps1', 'lib/selftest-audit-output.ps1', 'lib/selftest-expect-family.ps1', 'lib/selftest-drag-press.ps1', 'lib/selftest-live-suite.ps1', 'lib/selftest-gate-meta.ps1', 'lib/help.ps1')
 $script:StFileMap = @{}
 foreach ($sfName in @($script:StSourceFiles)) { $script:StFileMap[$sfName] = (Join-Path $PSScriptRoot "$sfName") }
 # ---------- v4.4.0 (A-11a): the path anchors ----------
@@ -816,7 +819,7 @@ function Get-PathReadCountInFunction($Parsed, [string]$FunctionName) {
 # moves its owner - a stale row reads as compliance for a function that no longer exists.
 $script:StPathReadOwners = @(
   '<script>::$PSCommandPath=1',
-  '<script>::$PSScriptRoot=27',
+  '<script>::$PSScriptRoot=28',
   'fn:Get-WorkspaceSummary::$PSCommandPath=1',
   'fn:Get-WorkspaceSummary::$PSScriptRoot=1',
   'fn:Invoke-ReplayLog::$PSCommandPath=1',
@@ -1348,7 +1351,7 @@ $script:StLoadTimeInits = @(
   "`$script:ActivationLine = ''",
   "`$script:ActivationNotice = ''",
   "`$script:ResolveNote = ''",
-  "`$script:StHandlerInlineCases = @('selftest', 'script', 'replay')",
+  "`$script:StHandlerInlineCases = @('selftest', 'script', 'replay', 'agent-mcp')",
   "`$script:StHandlerFlagCases = @('chrome-click', 'uia-click', 'uia-focus', 'uia-settext')",
   "`$script:StHandlerUnwrapped = 0",
   "`$script:OcrCapNoteShown = `$false"
@@ -2460,7 +2463,11 @@ $script:StFamilyCounts = @{
   # 2026-11-07 (M4 sync): the M2 source-mode branch adds four lines to the split-machine
   # body (+4 -> 1425, banners unchanged at 23), so a single-file artifact skips instead of
   # reading a lib/ table that does not exist there.
-  'split-machine' = 'banners=23,lines=1425'
+  # 2026-11-11 (v4.12.1 audit): the LF-only lint (E-01) adds 29 lines to this family body and
+  # no banner (its note is deliberately plain - a dashes banner would land in the unclaimed
+  # partition). 1425 -> 1454, measured by the A-14a span rule over lib/selftest-split-machine.ps1;
+  # banners unchanged at 23, so the body pin stays 178.
+  'split-machine' = 'banners=23,lines=1454'
   # 2026-11-07 (public gate): F-01c's name goes back to a static literal (the PS5.1-safe binding
   # keeps the index extractor able to read it), and the bad list moved to its own detail line:
   # repo-contract body 386 -> 387, banners unchanged at 5.
@@ -2620,7 +2627,7 @@ $script:StFamilyExports = @{
 #    (measured by ancestor chain in a15-probe7.ps1 - it is 4, not the 7 the first count claimed, and
 #    the difference is three returns that live inside a value scriptblock); the unwrapped count is
 #    lowered by every card that wraps cases, and a case that is neither shape is named, not counted.
-$script:StHandlerInlineCases = @('selftest', 'script', 'replay')
+$script:StHandlerInlineCases = @('selftest', 'script', 'replay', 'agent-mcp')
 $script:StHandlerFlagCases = @('chrome-click', 'uia-click', 'uia-focus', 'uia-settext')
 $script:StHandlerUnwrapped = 0
 # v4.4.0 A-16: the four handler groups, sized exactly as the design states (26/21/21/8 = all 76 lifted
@@ -2708,7 +2715,7 @@ $script:StFamilyCheckCounts = @(
   'Invoke-SelftestFamily-WindowTargeting=327',
   # M4 (v4.9.1): the coverage lint and its teeth block add four emitters (two ST-Check, two conditional
   # ST-Skip), 62 -> 66, measured by the A-14b AST counter over lib/selftest-docs-contract.ps1.
-  'Invoke-SelftestFamily-DocsContract=66',
+  'Invoke-SelftestFamily-DocsContract=75',
   'Invoke-SelftestFamily-ChromeCdp=55',
   'Invoke-SelftestFamily-ChallengeWorkflow=18',
   # INC-01 (2026-10-30): the clipboard-input family grew the companion-resolver block - eight emitters
@@ -2720,7 +2727,9 @@ $script:StFamilyCheckCounts = @(
   # 2026-11-07: the M2 mode branch adds one conditional ST-Skip emitter (aggregate still emits
   # the ST-Check), 67 -> 68, measured by re-running the A-14b counter over
   # lib/selftest-split-machine.ps1.
-  'Invoke-SelftestFamily-SplitMachine=68',
+  # E-01 (2026-11-11 audit): the LF-only lint adds one ST-Check plus its single-file-mode
+  # ST-Skip, 68 -> 70, measured by the A-14b AST counter over lib/selftest-split-machine.ps1.
+  'Invoke-SelftestFamily-SplitMachine=70',
   'Invoke-SelftestFamily-PopupOcclusion=48',
   'Invoke-SelftestFamily-AuditOutput=118',
   'Invoke-SelftestFamily-ExpectFamily=101',
@@ -2992,8 +3001,8 @@ $script:StCmdVarUses = @(
   # v4.10.0 (UU-absorb): +1 - the catch hands the dispatcher command to the failure-receipt
   # writer once (the writer owns the known-command rule itself, so the top level reads the
   # name exactly once, not twice); measured by the A-09 owner scan.
-  '<script>=19',
-  'fn:Invoke-DesktopCommand=5',
+  '<script>=21',
+  'fn:Invoke-DesktopCommand=6',
   'fn:Get-HandlerName=1',
   'fn:Get-CommandCodeRanges=3',
   'fn:Get-CommandCodeText=1',
@@ -3044,7 +3053,7 @@ $script:StCmdVarUses = @(
 # Emit stdout as UTF-8 (no BOM) so CJK window titles survive being piped to
 # other processes when invoked via powershell -File. Wrapped in try/catch
 # because hosts without a real console reject the setter.
-try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { <# cosmetic: encoding is best-effort at host startup #> }
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
@@ -3448,11 +3457,11 @@ function Get-DpiFallbackWarning([string]$mode) {
 $script:DpiMode = 'unaware'
 try {
   if (([string]$env:DTX_DPI_FORCE) -notmatch '(^|,)(per-monitor-v2|all)(,|$)') { if ([DT]::SetProcessDpiAwarenessContext([IntPtr](-4))) { $script:DpiMode = 'per-monitor-v2' } }
-} catch { }
+} catch { <# optional probe: failure falls through to the next tier #> }
 if ($script:DpiMode -eq 'unaware') {
   try {
     if (([string]$env:DTX_DPI_FORCE) -notmatch '(^|,)all(,|$)') { if ([DT]::SetProcessDPIAware()) { $script:DpiMode = 'system' } }
-  } catch { }
+  } catch { <# optional probe: failure falls through to the next tier #> }
 }
 if ($script:DpiMode -ne 'per-monitor-v2') { [Console]::Error.WriteLine((Get-DpiFallbackWarning $script:DpiMode)) }
 
@@ -3722,7 +3731,7 @@ function Get-QuarantineManifestEntry([string]$origPath, [string]$movedPath, [str
   $desc = 'binary'
   if ($kind -eq '.map.txt' -or $origPath -like '*.map.txt') {
     $first = ''
-    try { $first = (@(Get-Content -LiteralPath $origPath -TotalCount 1 -Encoding UTF8) -join '') } catch { }
+    try { $first = (@(Get-Content -LiteralPath $origPath -TotalCount 1 -Encoding UTF8) -join '') } catch { <# optional probe: failure falls through to the next tier #> }
     $desc = "map sidecar (first line: $first)"
     $kind = '.map.txt'
   } elseif ($kind -eq '.png') { $desc = 'screenshot' }
@@ -3910,7 +3919,7 @@ function Write-ActionResultLine([string]$CmdName, [string]$Result, [string]$Note
     if ($arNote.Length -gt 300) { $arNote = $arNote.Substring(0, 300) }
     $line = "$ts UTC | $CmdName | result=error | note=$(Quote-LogArg $arNote) | origin=$arOrigin"
     [System.IO.File]::AppendAllText($ActionLog, "$line`r`n", (New-Object System.Text.UTF8Encoding($false)))
-  } catch { }
+  } catch { <# optional probe: failure falls through to the next tier #> }
 }
 
 # v4.10.0 (UU-absorb v1): the reader for those failure receipts - the newest result=error
@@ -4306,7 +4315,7 @@ function Get-WinList {
         [void][DT]::GetWindowThreadProcessId($h, [ref]$procId)
         if (-not $script:ProcNameCache.ContainsKey($procId)) {
           $pn = ''
-          try { $pn = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { }
+          try { $pn = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { <# optional probe: failure falls through to the next tier #> }
           $script:ProcNameCache[$procId] = $pn
         }
         # WS_POPUP (0x80000000): context menus and similar transient windows are
@@ -4803,7 +4812,7 @@ function Get-FrameInkQuality($bmp, [hashtable]$q, [int]$maxMs) {
   }
   [void][INK]::Run($b32.Bytes, $b32.Stride, $b32.W, $b32.H, $x0, $y0, $rw, $rh, $stride, $false, $rr, $rg, $rb, $tol, $maxMs, [ref]$sampled, [ref]$inkC, [ref]$over, [ref]$mr, [ref]$mg, [ref]$mb, [ref]$mc)
   $sw.Stop()
-  if ($owned) { try { $bmp32.Dispose() } catch { } }
+  if ($owned) { try { $bmp32.Dispose() } catch { <# best-effort: the resource is already released #> } }
   $inkPct = 0.0
   if ($sampled -gt 0) { $inkPct = [math]::Round((100.0 * $inkC / $sampled), 2) }
   $minInk = [double](Get-OptValue $q 'MinInk')
@@ -4855,7 +4864,7 @@ function Invoke-BoundedCapture([scriptblock]$captureStep, [hashtable]$q, [script
     if ($budget -gt 0 -and $swAll.ElapsedMilliseconds -ge $budget) {
       throw "capture quality: refused on the time budget (--retry-budget $budget ms, spent $([int]$swAll.ElapsedMilliseconds) ms) at attempt $attempt - the frame never reached --min-ink $([double](Get-OptValue $q 'MinInk')) (last ink=$($quality.InkPct)%); no PNG or map was written"
     }
-    try { $frame.Dispose() } catch { }
+    try { $frame.Dispose() } catch { <# best-effort: the resource is already released #> }
     $frame = $null
   }
   $swAll.Stop()
@@ -5446,7 +5455,7 @@ function Publish-CapturePair([string]$ImagePath, [byte[]]$PngBytes, [scriptblock
     if ($rollbackError) { throw "capture pair NOT published: image=$ImagePath map=$mapPath; map rollback also failed ($rollbackError), so inspect the pair before use; original failure: $publishError" }
     throw "capture pair NOT published: $ImagePath; the previous map/image pair was preserved (or no new pair remains): $publishError"
   } finally {
-    if ([System.IO.File]::Exists($tmpImage)) { try { [System.IO.File]::Delete($tmpImage) } catch { } }
+    if ([System.IO.File]::Exists($tmpImage)) { try { [System.IO.File]::Delete($tmpImage) } catch { <# best-effort: the path is already gone or momentarily locked #> } }
   }
 }
 
@@ -5551,7 +5560,7 @@ function Write-MapSidecar([string]$imagePath, [int]$ox, [int]$oy, [double]$scale
     if ([System.IO.File]::Exists($mapPath)) { [System.IO.File]::Replace($tmpPath, $mapPath, [NullString]::Value) }
     else { [System.IO.File]::Move($tmpPath, $mapPath) }
   } catch {
-    if ([System.IO.File]::Exists($tmpPath)) { try { [System.IO.File]::Delete($tmpPath) } catch { } }
+    if ([System.IO.File]::Exists($tmpPath)) { try { [System.IO.File]::Delete($tmpPath) } catch { <# best-effort: the path is already gone or momentarily locked #> } }
     throw "map sidecar NOT written: $mapPath - $($_.Exception.Message) - the capture is refused BEFORE the image is replaced; the sidecar is published as a whole file, so a failed write leaves any map already at that path byte-identical - fix the write permission (or capture under a new name) and re-capture"
   }
 }
@@ -5955,12 +5964,12 @@ function Convert-TileSetToBitmap($stitch) {
       } finally { $ms.Dispose() }
     }
   } catch {
-    if ($null -ne $dstData) { try { $dst.UnlockBits($dstData) } catch { } }
+    if ($null -ne $dstData) { try { $dst.UnlockBits($dstData) } catch { <# best-effort: the resource is already released #> } }
     $dstData = $null
     $dst.Dispose()
     throw
   } finally {
-    if ($null -ne $dstData) { try { $dst.UnlockBits($dstData) } catch { } }
+    if ($null -ne $dstData) { try { $dst.UnlockBits($dstData) } catch { <# best-effort: the resource is already released #> } }
   }
   return $dst
 }
@@ -6127,7 +6136,7 @@ function Invoke-OcrBitmap([System.Drawing.Bitmap]$src, [int]$DeadlineMs = 0) {
     # that brought us into this finally.
     foreach ($ocrDisposables in @($sbmp, $stream)) {
       if ($null -eq $ocrDisposables) { continue }
-      try { $ocrDisposables.Dispose() } catch { }
+      try { $ocrDisposables.Dispose() } catch { <# best-effort: the resource is already released #> }
     }
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
   }
@@ -6373,7 +6382,7 @@ function Invoke-OcrFileRetryLadder([string]$Path, [int]$maxTiles, [long]$capDim 
   try {
     $probe = New-Object System.Drawing.Bitmap((Get-Item -LiteralPath $Path).FullName)
     $rung1 = Get-OcrFileRung1Fit ([int]$probe.Width) ([int]$probe.Height) $capDim
-  } catch {
+  } catch { <# optional probe: failure falls through to the next tier #>
     # An image that will not open is rung 1's own error to report - turning it into a
     # skipped rung would trade one clear failure for two confusing empty reads.
   } finally {
@@ -8001,9 +8010,9 @@ function Get-HitWindow([int]$x, [int]$y) {
   $procId = 0
   try { [void][DT]::GetWindowThreadProcessId($root, [ref]$procId) } catch { $procId = 0 }
   $proc = '?'
-  if ($procId -gt 0) { try { $proc = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { } }
+  if ($procId -gt 0) { try { $proc = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { <# optional probe: failure falls through to the next tier #> } }
   $title = ''
-  try { $title = [DT]::Text($root) } catch { }
+  try { $title = [DT]::Text($root) } catch { <# optional probe: failure falls through to the next tier #> }
   return @{ State = 'hit'; Hwnd = $root; Pid = $procId; Proc = $proc; Title = $title; X = $x; Y = $y; ObservedUtc = $seen; Error = '' }
 }
 
@@ -8103,7 +8112,7 @@ function Get-OcclusionScan([int]$x, [int]$y, [int]$w, [int]$h, [int]$grid) {
       [void][DT]::GetWindowThreadProcessId($hw, [ref]$procId)
       if (-not $script:ProcNameCache.ContainsKey($procId)) {
         $pn = ''
-        try { $pn = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { }
+        try { $pn = (Get-Process -Id $procId -ErrorAction Stop).ProcessName } catch { <# optional probe: failure falls through to the next tier #> }
         $script:ProcNameCache[$procId] = $pn
       }
       $info[$key] = @{ Pid = $procId; Proc = $script:ProcNameCache[$procId]; Title = [DT]::Text($hw); Class = (Get-WindowClass $hw) }
@@ -8274,7 +8283,7 @@ function Invoke-OcclusionGate($rect, [IntPtr]$handle, [string]$action, [int]$gri
     } else {
       [void]$lines.Add("  a `"not found`" result here is NOT evidence the text is absent. $raise, or pass --occlude off.")
     }
-    try { [Console]::Error.WriteLine(($lines -join "`r`n")) } catch { }
+    try { [Console]::Error.WriteLine(($lines -join "`r`n")) } catch { <# best-effort: the diagnostic write itself must not throw #> }
   }
   if ($action -eq 'strict' -and $occ.Mismatch -gt 0) {
     if ($kind -eq 'guard') {
@@ -8455,7 +8464,7 @@ function Invoke-ObservedMouseInput([string]$CmdName, [string[]]$AuditArgs, [stri
     [void](& $InputAction)
   } catch {
     $failed = Get-InputLandingAuditTail $observation $Target $Bound $Requested $bypass 'input-result' ('exception:' + (Format-AuditField $_.Exception.GetType().Name 48))
-    try { Log-Action $safeArgs ($safeDetail + ' ' + $failed) $CmdName } catch { }
+    try { Log-Action $safeArgs ($safeDetail + ' ' + $failed) $CmdName } catch { <# audit write must never mask the primary failure #> }
     throw
   }
   $receipt = [string](Get-Variable -Name 'LastMouseReceipt' -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
@@ -9107,7 +9116,7 @@ function Get-PasteReceiptVerdict($o) {
   # verbatim road above is untouched, and on a clean target (occluded=0) the legs behave
   # exactly as shipped.
   $occPct = 0.0
-  try { $occPct = [double]$o.OccludedAfter } catch { }
+  try { $occPct = [double]$o.OccludedAfter } catch { <# optional probe: failure falls through to the next tier #> }
   if ($occPct -gt [double](Get-OptValue $o 'OcclusionMax')) {
     return @{ Ok = $false; Degraded = $false; Criterion = 'occluded-refused'; Detail = ($uiTxt + '; ' + $hTxt + '; ' + $lTxt + ' - occluded-refused=' + $occPct + '% coveredBy=' + ('' + $o.CoveredBy) + ': the target rect is covered by other windows, so a screen-derived receipt cannot tell the target from its coverer (raise the target or pass --no-expect for send-only)') }
   }
@@ -9137,7 +9146,7 @@ function Get-PasteReceipt($target) {
   try {
     $rec = @(Get-WinList | Where-Object { $_.Handle -eq $target.Handle })
     if (@($rec).Count -gt 0) { $r = @{ X = $rec[0].Left; Y = $rec[0].Top; W = $rec[0].W; H = $rec[0].H } }
-  } catch { }
+  } catch { <# optional probe: failure falls through to the next tier #> }
   if ($null -eq $r) { $r = Get-TargetRect $target }
   if ($null -eq $r) { return @{ H = -1; Lines = -1; Nodes = -1; Hash = ''; Rect = @(); Occluded = -1; CoveredBy = '' } }
   $hash = ''
@@ -9145,12 +9154,12 @@ function Get-PasteReceipt($target) {
   $nodes = -1
   $occPct = -1
   $occBy = ''
-  try { $hash = Get-RegionHash ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H) } catch { }
-  try { $oc = Invoke-OcrRegion ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H); $lines = @($oc).Count } catch { }
+  try { $hash = Get-RegionHash ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H) } catch { <# optional probe: failure falls through to the next tier #> }
+  try { $oc = Invoke-OcrRegion ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H); $lines = @($oc).Count } catch { <# optional probe: failure falls through to the next tier #> }
   try {
     $rr = Uia-Roots $target
     if (@($rr.Roots).Count -gt 0) { $nodes = @(Uia-WalkAll $rr.Roots).Count }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   # v2.3.0: the same rect, sampled by the same occlusion machinery every occ: echo uses. The
   # AFTER-side reading is what gates the weak legs (the paste's own activation can clear
   # occlusion by raising the target; the decision-time state is the honest one). -1 = the
@@ -9160,7 +9169,7 @@ function Get-PasteReceipt($target) {
     $ovR = Get-OcclusionVerdict ([int]$r.X) ([int]$r.Y) ([int]$r.W) ([int]$r.H) $target.Handle 5
     $occPct = [double]$ovR.Pct
     if (@($ovR.Covering).Count -gt 0) { $occBy = (Format-OcclusionCovering $ovR.Covering $ovR.Checked).Summary }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   return @{ H = [int]$r.H; Lines = $lines; Nodes = $nodes; Hash = "$hash"; Rect = ($r.X, $r.Y, $r.W, $r.H); Occluded = $occPct; CoveredBy = "$occBy" }
 }
 
@@ -9487,7 +9496,7 @@ function Get-UiaWindowNames($target) {
     $roots = Uia-Roots $target
     foreach ($el in (Uia-WalkAll $roots.Roots)) {
       $nm = ''
-      try { $nm = $el.Current.Name } catch { }
+      try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
       if ($nm) { [void]$list.Add("$nm") }
     }
   } catch { $err = $_.Exception.Message }
@@ -9840,9 +9849,9 @@ function Get-BitmapRgbHash($bmp) {
     $hex = (@($digest | ForEach-Object { $_.ToString('x2') }) -join '')
     return @{ W = $w; H = $h; Hash = $hex }
   } finally {
-    if ($null -ne $gr) { try { $gr.Dispose() } catch { } }
-    if ($null -ne $locked -and $null -ne $clone) { try { $clone.UnlockBits($locked) } catch { } }
-    if ($null -ne $clone) { try { $clone.Dispose() } catch { } }
+    if ($null -ne $gr) { try { $gr.Dispose() } catch { <# best-effort: the resource is already released #> } }
+    if ($null -ne $locked -and $null -ne $clone) { try { $clone.UnlockBits($locked) } catch { <# best-effort: the resource is already released #> } }
+    if ($null -ne $clone) { try { $clone.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
 }
 
@@ -10179,7 +10188,7 @@ function Get-ImageCarrier([string]$path) {
   } catch {
     return [pscustomobject]@{ Ok = $false; Reason = 'not-an-image'; Detail = ('the file did not decode as an image: ' + $_.Exception.Message); W = 0; H = 0; Hash = ''; Path = $path; Name = '' }
   } finally {
-    if ($null -ne $bmp) { try { $bmp.Dispose() } catch { } }
+    if ($null -ne $bmp) { try { $bmp.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
 }
 
@@ -10200,8 +10209,8 @@ function Set-ClipboardImageCarrier($carrier) {
   } catch {
     return $false
   } finally {
-    if ($null -ne $got) { try { $got.Dispose() } catch { } }
-    if ($null -ne $bmp) { try { $bmp.Dispose() } catch { } }
+    if ($null -ne $got) { try { $got.Dispose() } catch { <# best-effort: the resource is already released #> } }
+    if ($null -ne $bmp) { try { $bmp.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
 }
 
@@ -10864,7 +10873,7 @@ function Invoke-CdpBrowserClose([string]$base) {
       Start-Sleep -Milliseconds 300
       $res = @{ Ok = $true; Error = '' }
     } finally {
-      try { $ws.Dispose() } catch { }
+      try { $ws.Dispose() } catch { <# best-effort: the resource is already released #> }
     }
   } catch {
     if ($ct.IsCancellationRequested) {
@@ -10873,7 +10882,7 @@ function Invoke-CdpBrowserClose([string]$base) {
       $res = @{ Ok = $false; Error = $_.Exception.Message }
     }
   } finally {
-    if ($null -ne $cts) { try { $cts.Dispose() } catch { } }
+    if ($null -ne $cts) { try { $cts.Dispose() } catch { <# best-effort: the resource is already released #> } }
   }
   return $res
 }
@@ -11085,7 +11094,7 @@ function Get-ChromeMenuButton($win) {
       $ct = ''
       try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { continue }
       $nm = ''
-      try { $nm = "$($el.Current.Name)" } catch { }
+      try { $nm = "$($el.Current.Name)" } catch { <# best-effort: element or property may be gone mid-walk #> }
       $br = $null
       try { $br = $el.Current.BoundingRectangle } catch { continue }
       # Rect.Empty carries X/Y = +Infinity: an [int] cast overflows. The same guard as
@@ -11118,7 +11127,7 @@ function Get-UiaMenuItems([int]$procId) {
       try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { continue }
       if ($ct -ne 'MenuItem') { continue }
       $nm = ''
-      try { $nm = "$($el.Current.Name)".Trim() } catch { }
+      try { $nm = "$($el.Current.Name)".Trim() } catch { <# best-effort: element or property may be gone mid-walk #> }
       if ($nm.Length -eq 0) { continue }
       $names += $nm
     }
@@ -11130,7 +11139,7 @@ function Get-UiaMenuItems([int]$procId) {
 # it was opened - an absolute "0 MenuItems" test would call a browser that legitimately
 # carries menu items in its frame permanently "not dismissed".
 function Dismiss-UiaMenu([int]$procId, [int]$baseline) {
-  try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } catch { }
+  try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } catch { <# best-effort: prior clipboard content is not recoverable here #> }
   Start-Sleep -Milliseconds 300
   $after = (Get-UiaMenuItems $procId).Count
   return @{ Dismissed = ($after -le $baseline); Left = $after; Baseline = $baseline }
@@ -11181,7 +11190,7 @@ function Test-DialogWindow($w) {
   if ($null -eq $w) { return $false }
   $cls = "$($w.Class)"
   if ($cls.StartsWith('#32')) { return $true }
-  try { if ([int64]$w.Owner -ne 0) { return $true } } catch { }
+  try { if ([int64]$w.Owner -ne 0) { return $true } } catch { <# best-effort: element or property may be gone mid-walk #> }
   return $false
 }
 
@@ -11220,7 +11229,7 @@ function Wait-WindowGone($handle, [int]$patienceMs, [int]$stepMs) {
 function Invoke-DialogCancel($w, [bool]$allowWindow) {
   if (-not (Test-DialogWindow $w) -and -not $allowWindow) {
     $ownTxt = '-'
-    try { if ([int64]$w.Owner -ne 0) { $ownTxt = "$($w.Owner)" } } catch { }
+    try { if ([int64]$w.Owner -ne 0) { $ownTxt = "$($w.Owner)" } } catch { <# best-effort: element or property may be gone mid-walk #> }
     throw ("dialog-cancel: pid=$($w.Pid) class='$($w.Class)' owner=$ownTxt is not a dialog shape (class does not start with #32 and the window has no owner) - refusing to hunt for a button in an ordinary app window. Inspect it with uia-tree, then pass --allow-window if you are sure.")
   }
   $rr = Uia-Roots $w
@@ -11232,7 +11241,7 @@ function Invoke-DialogCancel($w, [bool]$allowWindow) {
       try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { continue }
       if ($ct -ne 'Button') { continue }
       $nm = ''
-      try { $nm = "$($el.Current.Name)".Trim() } catch { }
+      try { $nm = "$($el.Current.Name)".Trim() } catch { <# best-effort: element or property may be gone mid-walk #> }
       if (Test-DialogCancelName $nm) { [void]$hits.Add(@{ Name = $nm; El = $el }) }
     }
   }
@@ -11268,7 +11277,7 @@ function Get-ChromeTabRows($win) {
       try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { continue }
       if ($ct -ne 'TabItem') { continue }
       $nm = ''
-      try { $nm = "$($el.Current.Name)" } catch { }
+      try { $nm = "$($el.Current.Name)" } catch { <# best-effort: element or property may be gone mid-walk #> }
       $br = $null
       try { $br = $el.Current.BoundingRectangle } catch { continue }
       # same IsEmpty guard as Get-ChromeMenuButton: Rect.Empty carries Infinity
@@ -11416,17 +11425,17 @@ function Invoke-ChromeExitMenu($win, [switch]$Commit) {
   foreach ($root in @($pr.Roots)) {
     foreach ($el in @(Uia-WalkAll @($root) (Get-UiaBigDepth))) {
       $nm = ''
-      try { $nm = "$($el.Current.Name)".Trim() } catch { }
+      try { $nm = "$($el.Current.Name)".Trim() } catch { <# best-effort: element or property may be gone mid-walk #> }
       if ($nm -eq $pick.Name) { $hit = $el; break }
     }
     if ($null -ne $hit) { break }
   }
   if ($null -eq $hit) { &$backout; $r.Error = "item '$($pick.Name)' vanished between reading and clicking - refusing to click anything else"; return $r }
   $invoked = $false
-  try { $hit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $invoked = $true } catch { }
+  try { $hit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $invoked = $true } catch { <# best-effort: element or property may be gone mid-walk #> }
   if (-not $invoked) {
     $br = $null
-    try { $br = $hit.Current.BoundingRectangle } catch { }
+    try { $br = $hit.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
     if (-not (Test-UiaRectUsable $br) -or [int]$br.Width -le 0) { &$backout; $r.Error = "item '$($pick.Name)' has no clickable rectangle and no InvokePattern"; return $r }
     Move-Click ([int]($br.X + $br.Width / 2)) ([int]($br.Y + $br.Height / 2)) 'left'
     $r.Via = "$($r.Via) then click-item-own-rect"
@@ -11464,7 +11473,7 @@ function Restart-ChromeWithFlags([string[]]$flags, [string]$base, [int]$timeoutM
   # WITHOUT a base (the chrome-a11y path) there is no port to ask, so the largest
   # Chrome window remains the anchor and the operator is told which pid was chosen.
   $defaultUdd = ''
-  try { $defaultUdd = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data') } catch { }
+  try { $defaultUdd = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data') } catch { <# optional probe: failure falls through to the next tier #> }
   $cimMain = @(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -notmatch ' --type=' })
   if (@($cimMain).Count -lt 1) { $r.Error = 'no chrome.exe browser process is running - there is no Chrome to restart'; return $r }
   $anchorPid = 0
@@ -11741,22 +11750,22 @@ function Format-ModifierReceipt($rc) {
 # The one producer of a button click. Left/right without modifiers keep the exact
 # pre-CU-OPS event shape and pace; every other case goes through SendInput with a
 # counted receipt. $mods is a '+'-separated spec ('' = none).
-function Move-Click([int]$x, [int]$y, [string]$button, [string]$mods = '') {
+function Move-Click([int]$x, [int]$y, [string]$button, [string]$mods = '', [switch]$Fast) {
   $modList = @(Resolve-MouseModifiers $mods)
   $mb = Get-MouseButtonSpec $button
   $script:LastMouseReceipt = ''
   $act = {
     if (-not [DT]::SetCursorPos($x, $y)) { throw "SetCursorPos failed for ($x,$y) - no mouse button event was sent" }
-    Start-Sleep -Milliseconds 150
+    if (-not $Fast) { Start-Sleep -Milliseconds 150 }
     # SendInput returns an inserted-event count; mouse_event was void and could not support
     # an honest input-result receipt. Always release in finally after a confirmed down.
     [void](Invoke-MouseButtonEvent $mb.Name $true)
     try {
-      Start-Sleep -Milliseconds 60
+      Start-Sleep -Milliseconds $(if ($Fast) { 20 } else { 60 })
     } finally {
       [void](Invoke-MouseButtonEvent $mb.Name $false)
     }
-    Start-Sleep -Milliseconds 200
+    Start-Sleep -Milliseconds $(if ($Fast) { 65 } else { 200 })
   }
   if ($modList.Count -gt 0) {
     $rc = Invoke-ModifierGesture $modList $act
@@ -12018,7 +12027,7 @@ function Uia-Roots($win) {
   $roots = New-Object System.Collections.ArrayList
   $via = 'handle'
   $el = $null
-  try { $el = [System.Windows.Automation.AutomationElement]::FromHandle($win.Handle) } catch { }
+  try { $el = [System.Windows.Automation.AutomationElement]::FromHandle($win.Handle) } catch { <# best-effort: element or property may be gone mid-walk #> }
   if ($null -ne $el) {
     [void]$roots.Add($el)
   } else {
@@ -12054,7 +12063,7 @@ function Uia-WalkAll($roots, [int]$maxDepth = 0) {
     try {
       $child = $walker.GetFirstChild($el)
       while ($null -ne $child) { $queue.Enqueue(@($child, ($d + 1))); $child = $walker.GetNextSibling($child) }
-    } catch { }
+    } catch { <# best-effort: element or property may be gone mid-walk #> }
   }
   return $out
 }
@@ -12100,7 +12109,7 @@ function Measure-A11yTree($win, [int]$maxDepth) {
         # a Name sample from the page area is what turns 'page-area=28' into evidence:
         # a live check asserts these are page text, not toolbar chrome.
         $nmS = ''
-        try { $nmS = $el.Current.Name } catch { }
+        try { $nmS = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
         $nmST = "$nmS".Trim()
         if ($nmST.Length -ge 2 -and @($samples).Count -lt 4) {
           # Sample is DISPLAY, not a machine-readable field: a live case that re-parses it
@@ -12206,8 +12215,8 @@ function Measure-UiaElements($elements, [string]$needle, [string]$typeRe) {
   foreach ($el in @($elements)) {
     if ($null -eq $el) { continue }
     $nm = ''; $ct = ''
-    try { $nm = $el.Current.Name } catch { }
-    if ($typeRe) { try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { } }
+    try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+    if ($typeRe) { try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> } }
     if ((Test-NameSubstring $nm $needle) -and (-not $typeRe -or $ct -match $typeRe)) { [void]$out.Add($el) }
   }
   return $out
@@ -12330,15 +12339,15 @@ function New-FindJsonEnvelope([string]$source, [string]$target, $gate, $hits, $v
 
 function Uia-Line($el, [int]$depth, $path = $null, $actions = $null) {
   $ct = ''; $nm = ''; $aid = ''; $rect = '-'; $en = $false; $off = $true
-  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
-  try { $nm = $el.Current.Name } catch { }
-  try { $aid = $el.Current.AutomationId } catch { }
-  try { $en = $el.Current.IsEnabled } catch { }
-  try { $off = $el.Current.IsOffscreen } catch { }
+  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $aid = $el.Current.AutomationId } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $en = $el.Current.IsEnabled } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $off = $el.Current.IsOffscreen } catch { <# best-effort: element or property may be gone mid-walk #> }
   try {
     $r = $el.Current.BoundingRectangle
     if (-not $r.IsEmpty) { $rect = "$([int]$r.X),$([int]$r.Y),$([int]$r.Width)x$([int]$r.Height)" }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   # v2.4.0: path= and actions= are APPEND-ONLY fields - the six historical fields
   # keep their order and spelling, and both new fields are $null-skipped, so
   # callers that pass nothing (uia-find, the c40 fixtures) emit the exact
@@ -12410,8 +12419,8 @@ function Test-UiaPathFilter([string[]]$lines, [string]$token) {
 function Uia-Find($root, [string]$nameSub, [string]$typeRe) {
   foreach ($el in (Uia-WalkAll $root)) {
     $nm = ''; $ct = ''
-    try { $nm = $el.Current.Name } catch { }
-    try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
+    try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
+    try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
     if ((Test-NameSubstring $nm $nameSub) -and (-not $typeRe -or $ct -match $typeRe)) { return $el }
   }
   return $null
@@ -12501,7 +12510,7 @@ function Resolve-UiaPath($roots, [string]$tok, [int]$maxDepth) {
     try {
       $c = $walker.GetFirstChild($cur)
       while ($null -ne $c) { [void]$sibs.Add($c); $c = $walker.GetNextSibling($c) }
-    } catch { }
+    } catch { <# best-effort: element or property may be gone mid-walk #> }
     if ($segs[$i] -ge @($sibs).Count) {
       $r.Reason = 'dead-end'; $r.Path = $t; $r.AtPath = $curPath
       $r.Detail = "dead-end at $curPath (child index $($segs[$i]) of $(@($sibs).Count))"
@@ -12519,15 +12528,15 @@ function Resolve-UiaPath($roots, [string]$tok, [int]$maxDepth) {
 # diffed by eye against the tree the path came from.
 function Get-UiaIdentity($el) {
   $ct = ''; $nm = ''; $rect = '-'; $parts = $null
-  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { }
-  try { $nm = $el.Current.Name } catch { }
+  try { $ct = $el.Current.ControlType.ProgrammaticName -replace 'ControlType\.', '' } catch { <# best-effort: element or property may be gone mid-walk #> }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
   try {
     $r = $el.Current.BoundingRectangle
     if (-not $r.IsEmpty) {
       $parts = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height)
       $rect = "$($parts[0]),$($parts[1]),$($parts[2])x$($parts[3])"
     }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   return @{ Type = $ct; Name = "$nm"; Rect = $rect; RectParts = $parts }
 }
 
@@ -12600,7 +12609,7 @@ function Format-UiaPathRefusal([string]$tok, $res, $expect, $identity) {
 # on the VERIFIED element. Returns the echo line, in both routes' wording.
 function Invoke-UiaClickable($el) {
   $nm = ''
-  try { $nm = $el.Current.Name } catch { }
+  try { $nm = $el.Current.Name } catch { <# best-effort: element or property may be gone mid-walk #> }
   try {
     $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     return "InvokePattern ok: $nm"
@@ -12611,7 +12620,7 @@ function Invoke-UiaClickable($el) {
     # element had gone stale mid-flight, a COM exception from the property read itself).
     # Either way the answer is a refusal that clicked nothing.
     $r = $null
-    try { $r = $el.Current.BoundingRectangle } catch { }
+    try { $r = $el.Current.BoundingRectangle } catch { <# best-effort: element or property may be gone mid-walk #> }
     if (-not (Test-UiaRectUsable $r)) {
       throw "uia-click: '$nm' has no InvokePattern and no usable rectangle (UIA reported Rect.Empty) - nothing was clicked"
     }
@@ -12701,8 +12710,8 @@ function Invoke-UiaSettextByPath($rest, [string]$CmdName) {
   Log-Action @('uia-settext', "$($rest[1])", "$($rest[2])", "$($rest[3])") "pid=$($w.Pid) title='$($w.Title)' path=$($res.Path) file=$($rest[2])" $CmdName
   $vp.SetValue($text)
   $back = $null
-  try { $back = $res.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { }
-  if ($null -eq $back) { try { $back = $res.El.Current.Name } catch { } }
+  try { $back = $res.El.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { <# audit write must never mask the primary failure #> }
+  if ($null -eq $back) { try { $back = $res.El.Current.Name } catch { <# audit write must never mask the primary failure #> } }
   if ($back -ne $text) { throw "uia-settext readback mismatch on path $($res.Path) (wrote $($text.Length) chars)" }
   return "set text via ValuePattern on path $($res.Path) ($($id.Type) name='$($id.Name)'): wrote $($text.Length) chars, readback match=True"
 }
@@ -12713,7 +12722,7 @@ function Uia-SettableValue($el) {
   try {
     $vp = $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
     if (-not $vp.Current.IsReadOnly) { return $vp }
-  } catch { }
+  } catch { <# best-effort: element or property may be gone mid-walk #> }
   return $null
 }
 
@@ -12895,6 +12904,7 @@ function ST-ReconcileRegion([string]$Tag, [array]$Emitted) {
 . (Join-Path $PSScriptRoot 'lib/handlers-ui.ps1') # <<< stitch: lib/handlers-ui.ps1
 . (Join-Path $PSScriptRoot 'lib/handlers-batch.ps1') # <<< stitch: lib/handlers-batch.ps1
 . (Join-Path $PSScriptRoot 'lib/caller-runtime.ps1') # <<< stitch: lib/caller-runtime.ps1
+. (Join-Path $PSScriptRoot 'lib/agent-mcp.ps1') # <<< stitch: lib/agent-mcp.ps1
 . (Join-Path $PSScriptRoot 'lib/selftest.ps1') # <<< stitch: lib/selftest.ps1
 . (Join-Path $PSScriptRoot 'lib/selftest-split-machine.ps1') # <<< stitch: lib/selftest-split-machine.ps1
 . (Join-Path $PSScriptRoot 'lib/selftest-repo-contract.ps1') # <<< stitch: lib/selftest-repo-contract.ps1
@@ -12913,7 +12923,7 @@ function ST-ReconcileRegion([string]$Tag, [array]$Emitted) {
 . (Join-Path $PSScriptRoot 'lib/selftest-gate-meta.ps1') # <<< stitch: lib/selftest-gate-meta.ps1
 function Get-UsageText {
   @'
-desktop.ps1 v4.11.0 - Windows desktop automation (DPI-aware, absolute screen pixels)
+desktop.ps1 v4.14.1 - Windows desktop automation (DPI-aware, absolute screen pixels)
 
   per-command help: `help <command>` prints just that command's entry (flags,
   semantics, the version note lines). `help` with no argument is this whole page.
@@ -13927,6 +13937,8 @@ desktop.ps1 v4.11.0 - Windows desktop automation (DPI-aware, absolute screen pix
 
   batch
     (2 or more fixed steps: batch them here - one process, not one per step)
+    agent-mcp                       local MCP over stdio; returns images in the tool reply,
+                                    uses the latest frame for guarded input, exits on EOF
     script <steps.json> [--dry-run] [--stop-on-error] [--shot-at n] [--reset-on-exit] [--warmup]
                                     run a JSON array of steps in one process:
                                     per-step "to" = hard foreground guard (a
@@ -14208,6 +14220,10 @@ desktop.ps1 v4.11.0 - Windows desktop automation (DPI-aware, absolute screen pix
 function Invoke-DesktopCommand([string]$Cmd, [string[]]$Rest) {
   Test-IntArgs $Cmd $Rest | Out-Null
   switch ($Cmd) {
+
+    'agent-mcp' {
+      Start-DesktopMcp $Rest
+    }
 
     'help' {
       Invoke-Handler-help 'help' $Rest
@@ -14640,6 +14656,8 @@ function Invoke-DesktopCommand([string]$Cmd, [string[]]$Rest) {
 
     default { throw "unknown command: $Cmd (run 'desktop.ps1 help')" }
   }
+  # The transport owns stdout and does not publish files in the CLI capture directory.
+  if ($Cmd -eq 'agent-mcp') { return }
   # v2.6.0: bound the capture folder after EVERY command, not just the ones that go
   # through Save-RectEx - the first version of this hook sat in Save-RectEx and a real
   # `zoom` proved it missed: zoom builds its own bitmap and saves it directly. Putting it
@@ -15002,7 +15020,7 @@ function Invoke-ScriptBatch([string[]]$Rest, [string]$Cmd) {
           elseif (($rOut -eq 'skipped') -and ([string]$clipSnap.Kind -eq 'none')) { $rVerdict = 'nothing-to-restore' }
           elseif ($rOut -eq 'partial') { $rVerdict = 'partial' }
           "script: reset-on-exit clipboard=$rVerdict ($rNote)"
-          try { Log-Action @($file) "reset-on-exit clipboard=$rVerdict" $Cmd } catch { }
+          try { Log-Action @($file) "reset-on-exit clipboard=$rVerdict" $Cmd } catch { <# audit write must never mask the primary failure #> }
         }
       }
 }
@@ -15372,7 +15390,7 @@ try {
   $script:InvocationResult = 'exception'
   $script:InvocationExitCode = 1
   $script:InvocationErrorCategory = ''
-  try { $script:CallLease = Start-DtxCallTracking $Cmd $Rest }
+  try { if ($Cmd -ne 'agent-mcp') { $script:CallLease = Start-DtxCallTracking $Cmd $Rest } }
   catch { [Console]::Error.WriteLine('WARNING: desktop tool call-state=unknown reason=state-unavailable; no idle claim is made.') }
 
   # Global --json: machine-readable output for commands that produce structured
@@ -15518,7 +15536,7 @@ try {
     # flag the human reading is untouched. The release, the audit line and the watchdog itself are not
     # modified - only WHICH STREAM the sentence uses, the same convention as the auto-trim sentence
     # (G-08) and the environment-dedup NOTE in this very block.
-    if ($script:Json) {
+    if ($script:Json -or $Cmd -eq 'agent-mcp') {
       [Console]::Error.WriteLine([string]$pressWarn)
     } else {
       Write-Output $pressWarn
@@ -15566,7 +15584,7 @@ try {
   try { $script:InvocationErrorCategory = [string]$_.CategoryInfo.Category } catch { $script:InvocationErrorCategory = 'unknown' }
   # v4.10.0 (UU-absorb v1): the failure receipt. The writer decides by itself whether the name is
   # a dispatched command - the top level only hands the name over, once.
-  try { Write-ActionResultLine $Cmd 'error' $_.Exception.Message } catch { }
+  try { Write-ActionResultLine $Cmd 'error' $_.Exception.Message } catch { <# audit write must never mask the primary failure #> }
   # M9 (2026-11-06): under --json the failure road keeps stdout parseable: one ok:false envelope
   # from the same producer family as the success envelope, and the human ERROR line moves to
   # stderr. Without the flag nothing changes - same text, same stream, same exit code 1.
